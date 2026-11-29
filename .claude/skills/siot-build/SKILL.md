@@ -179,8 +179,9 @@ Where the files go:
 - Files uploaded through the UI are `file` nodes under the `provisioning` node
   and are layered on top of the ones on disk.
 
-A file is applied when its contents change, which is what leaves a value edited
-in the UI alone until the file describing it changes. Check the `provisioning`
+A file is applied when its contents change, and so is every file after it, so
+a later file that overrides a point keeps the override. A value edited in the
+UI is left alone until the file describing it, or one before it, changes. Check the `provisioning`
 node afterwards: each file gets a `provisioningFile` child carrying its name,
 the checksum applied, and the last error.
 

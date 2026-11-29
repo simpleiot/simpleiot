@@ -761,3 +761,107 @@ func TestModbusReadOnly(t *testing.T) {
 		t.Fatalf("read-only IO changed its own value to %v", v)
 	}
 }
+
+// TestModbusVirtualBus runs a client bus and three server buses, one per
+// device ID, on one virtual RTU bus, the way a single RS-485 line carries
+// several modules.
+func TestModbusVirtualBus(t *testing.T) {
+	nc, root, stop, err := server.TestServer()
+	if err != nil {
+		t.Fatal("Error starting test server: ", err)
+	}
+
+	defer stop()
+
+	port := "virtual:" + t.Name()
+
+	// every server uses address 0, so a request answered by the wrong device
+	// shows up as a wrong value
+	serverIOs := map[int]func() client.ModbusIo{}
+
+	for id := 1; id <= 3; id++ {
+		bus := modbusBus(t, nc, client.Modbus{
+			ID:           fmt.Sprintf("modbus-server-%v", id),
+			Parent:       root.ID,
+			Description:  fmt.Sprintf("simulated module %v", id),
+			ClientServer: data.PointValueServer,
+			Protocol:     data.PointValueRTU,
+			Port:         port,
+			ServerID:     id,
+		})
+
+		ioType := data.PointValueModbusCoil
+		value := 0.0
+		if id == 3 {
+			ioType = data.PointValueModbusDiscreteInput
+			value = 1
+		}
+
+		serverIOs[id] = modbusIO(t, nc, client.ModbusIo{
+			ID:           fmt.Sprintf("modbus-server-%v-io", id),
+			Parent:       bus.ID,
+			Description:  fmt.Sprintf("module %v IO", id),
+			ServerID:     id,
+			Address:      0,
+			ModbusIOType: ioType,
+			Value:        value,
+		})
+	}
+
+	clientBus := modbusBus(t, nc, client.Modbus{
+		ID:           "modbus-client",
+		Parent:       root.ID,
+		Description:  "controller",
+		ClientServer: data.PointValueClient,
+		Protocol:     data.PointValueRTU,
+		Port:         port,
+		PollPeriod:   modbusTestPollPeriod,
+	})
+
+	clientIOs := map[int]func() client.ModbusIo{}
+
+	for id := 1; id <= 3; id++ {
+		ioType := data.PointValueModbusCoil
+		if id == 3 {
+			ioType = data.PointValueModbusDiscreteInput
+		}
+
+		clientIOs[id] = modbusIO(t, nc, client.ModbusIo{
+			ID:           fmt.Sprintf("modbus-client-io-%v", id),
+			Parent:       clientBus.ID,
+			Description:  fmt.Sprintf("controller IO %v", id),
+			ServerID:     id,
+			Address:      0,
+			ModbusIOType: ioType,
+		})
+	}
+
+	waitFor(t, modbusTestTimeout, "client to read the module 3 input", func() bool {
+		return clientIOs[3]().Value == 1
+	})
+
+	sendPoint(t, nc, "modbus-server-3-io",
+		data.NewPointFloat(data.PointTypeValue, "", 0))
+
+	waitFor(t, modbusTestTimeout, "client to follow the module 3 input", func() bool {
+		return clientIOs[3]().Value == 0
+	})
+
+	sendPoint(t, nc, "modbus-client-io-2",
+		data.NewPointFloat(data.PointTypeValueSet, "", 1))
+
+	waitFor(t, modbusTestTimeout, "module 2 coil to follow the client", func() bool {
+		return serverIOs[2]().Value == 1
+	})
+
+	// give module 1 several polls to pick up a write meant for module 2
+	time.Sleep(time.Millisecond * modbusTestPollPeriod * 10)
+
+	if v := serverIOs[1]().Value; v != 0 {
+		t.Fatalf("module 1 coil changed to %v on a write to module 2", v)
+	}
+
+	if v := clientIOs[1]().Value; v != 0 {
+		t.Fatalf("client read %v from module 1", v)
+	}
+}
