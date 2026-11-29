@@ -448,9 +448,13 @@ A file node exists from the moment it is added and its contents arrive when you
 upload them, so provisioning waits for the upload and leaves an empty file node
 alone.
 
-A file is applied when its contents change, which is what leaves a value edited
-in the UI alone until the file describing it changes. A file that fails to parse
-or apply records its error and leaves the other files alone.
+A file is applied when its contents change, and so is every file after it in the
+order. A later file can then override a point an earlier one sets and keep the
+override: a `90-test.yaml` that moves a bus to a
+[virtual port](modbus.md#simulating-devices) stays in effect when `10-io.yaml`
+is edited. A value edited in the UI is left alone until the file describing it,
+or a file before it, changes. A file that fails to parse or apply records its
+error and leaves the other files alone.
 
 An instance applies only the files under the `provisioning` node directly below
 its own root. A device synced from below keeps its `provisioning` node under its

@@ -58,7 +58,11 @@ type provisionState struct {
 	Error   string
 }
 
-// run applies every source whose contents have changed since the last pass.
+// run applies every source whose contents have changed since the last pass,
+// and every source after the first one that changed. A later file may set
+// points an earlier one also sets, such as a test file that moves a bus to a
+// simulated port, so re-applying the earlier file alone would undo the later
+// one.
 func (p *provisioner) run() error {
 	sources, err := p.sources()
 	if err != nil {
@@ -71,6 +75,9 @@ func (p *provisioner) run() error {
 	}
 
 	seen := map[string]bool{}
+
+	// set once a source has changed, so everything after it applies again
+	cascade := false
 
 	for _, s := range sources {
 		if seen[s.Name] {
@@ -91,10 +98,14 @@ func (p *provisioner) run() error {
 
 		prev := states[s.Name]
 
-		// a file that applied cleanly is left alone until it changes. One that
-		// failed is retried, since what it was waiting for -- a parent another
-		// file creates, a description someone fixes -- may have arrived.
-		if prev.Hash == s.Hash && prev.Error == "" {
+		// a file that applied cleanly is left alone until it or a file before
+		// it changes. One that failed is retried, since what it was waiting
+		// for -- a parent another file creates, a description someone fixes --
+		// may have arrived. A retry does not set cascade, so a file that keeps
+		// failing does not re-apply the files after it on every pass.
+		if prev.Hash != s.Hash {
+			cascade = true
+		} else if prev.Error == "" && !cascade {
 			continue
 		}
 

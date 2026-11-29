@@ -20,6 +20,14 @@ For more details or to discuss releases, please visit the
   instance, so server buses can stand in for the I/O modules a client polls. See
   [simulating devices](docs/user/modbus.md#simulating-devices).
 
+### Changed
+
+- **A change to a provisioning file applies the files after it again.** A later
+  file that overrides a point, such as a test file moving a bus to a simulated
+  port, now keeps its value when an earlier file is edited. A value edited in
+  the UI is reset when the file that sets it, or any file before it, changes.
+  See [provisioning](docs/user/configuration.md#configuration-provisioning).
+
 ## [0.36.2] - 2026-11-23
 
 ### Changed

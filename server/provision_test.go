@@ -222,6 +222,68 @@ nodes:
 	}
 }
 
+// TestProvisionReappliesLaterFiles checks that a change to one file applies the
+// files after it again, so a later file that overrides a point keeps its value.
+func TestProvisionReappliesLaterFiles(t *testing.T) {
+	nc, root, stop := testServerNoProvisioning(t)
+
+	defer stop()
+
+	dir := t.TempDir()
+	writeFile(t, dir, "10-io.yaml", []byte(`
+nodes:
+  - modbus:
+      description: Bus
+      port: /dev/ttyS1
+      baud: "9600"
+`))
+	writeFile(t, dir, "90-sim.yaml", []byte(`
+nodes:
+  - modbus:
+      description: Bus
+      port: virtual:sim
+`))
+
+	p := &provisioner{nc: nc, dir: dir}
+
+	port := func() string {
+		t.Helper()
+		bus := findByDesc(t, nc, root.ID, "Bus")
+		v, _ := bus.Points.Text(data.PointTypePort, "")
+		return v
+	}
+
+	if err := p.run(); err != nil {
+		t.Fatal("Error provisioning: ", err)
+	}
+
+	if v := port(); v != "virtual:sim" {
+		t.Fatalf("the later file should win, port is %q", v)
+	}
+
+	// a change to the earlier file that does not touch the port
+	writeFile(t, dir, "10-io.yaml", []byte(`
+nodes:
+  - modbus:
+      description: Bus
+      port: /dev/ttyS1
+      baud: "115200"
+`))
+
+	if err := p.run(); err != nil {
+		t.Fatal("Error provisioning after a change: ", err)
+	}
+
+	bus := findByDesc(t, nc, root.ID, "Bus")
+	if baud, _ := bus.Points.Text(data.PointTypeBaud, ""); baud != "115200" {
+		t.Errorf("baud should have been updated, got %q", baud)
+	}
+
+	if v := port(); v != "virtual:sim" {
+		t.Errorf("the later file should have been applied again, port is %q", v)
+	}
+}
+
 func TestProvisionRemovedFile(t *testing.T) {
 	nc, root, stop := testServerNoProvisioning(t)
 
