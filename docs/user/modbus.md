@@ -98,6 +98,57 @@ along with `scale`, `offset`, and `units`.
 The values read and written, the error counts, and the connection state are
 points the client maintains, so an export of a running bus carries them as well.
 
+## Simulating devices
+
+A virtual bus connects Modbus RTU buses inside one SIOT instance, so a system
+can be tested before its hardware is installed. Set the `port` of an RTU bus to
+`virtual:<name>`, and every bus with the same port shares that bus. `baud` is
+not used.
+
+A virtual bus carries one client and any number of servers. Each server answers
+for the `id` on its bus node, so add one server bus for each device the client
+polls, with an IO for each input or output the device has:
+
+```yaml
+nodes:
+  - modbus:
+      clientServer: client
+      description: Controller
+      pollPeriod: 1000
+      port: virtual:building
+      protocol: RTU
+      children:
+        - modbusIo:
+            address: 0
+            description: Lights lobby
+            id: 3
+            modbusIoType: modbusDiscreteInput
+  - group:
+      description: Simulated I/O
+      children:
+        - modbus:
+            clientServer: server
+            description: Input module
+            id: 3
+            port: virtual:building
+            protocol: RTU
+            children:
+              - modbusIo:
+                  address: 0
+                  description: Sim lights lobby
+                  modbusIoType: modbusDiscreteInput
+```
+
+Setting the value of a server IO, in the UI or from a rule, changes what the
+client reads, and a client writing a coil or holding register changes the value
+of the matching server IO.
+
+To test a provisioned configuration, add a file that sorts after the others,
+such as `90-sim.yaml`, that moves the client bus to the virtual bus and adds the
+simulated devices. Give the simulated IOs descriptions of their own, since rules
+and dashboards find nodes by description. Leave the file out when deploying to
+the real controller.
+
 ## Videos
 
 ### [Simple IoT Integration with PLC Using Modbus](https://youtu.be/-1PuBoTAzPE)

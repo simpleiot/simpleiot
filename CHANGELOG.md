@@ -11,6 +11,15 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.3] - 2026-11-28
+
+### Added
+
+- **Simulate Modbus RTU devices without hardware.** An RTU bus whose port is
+  `virtual:<name>` connects to every other bus with that port in the same
+  instance, so server buses can stand in for the I/O modules a client polls. See
+  [simulating devices](docs/user/modbus.md#simulating-devices).
+
 ## [0.36.2] - 2026-11-23
 
 ### Changed
