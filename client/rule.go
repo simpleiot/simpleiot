@@ -230,6 +230,16 @@ type RuleClient struct {
 	// node ID. It backs both the repeat interval's rate limit and its
 	// reminder, and like the condition state it is not persisted.
 	notifyState map[string]time.Time
+
+	// stored holds the rule, condition, and action node IDs that have an
+	// active point in the store. Active is published only when it changes,
+	// and a missing point reads as inactive, so a rule or condition that is
+	// not in this set publishes its state once even when it is unchanged.
+	// Otherwise a rule that has never been active, such as a schedule on a
+	// new instance, has no active point for another rule's condition to
+	// read. An action not in this set has never run, so it runs when the
+	// rule is in the state it belongs to.
+	stored map[string]bool
 }
 
 // NewRuleClient constructor ...
@@ -249,6 +259,8 @@ func (rc *RuleClient) Run() error {
 	// the rule's active point is persisted, so the state the actions were
 	// last run for is the state the rule resumes in
 	rc.actionState = rc.config.Active
+
+	rc.stored = rc.storedActive()
 
 	// watch all points that flow through parent node
 	// TODO: we should optimize this so we only watch the nodes
@@ -354,9 +366,24 @@ func (rc *RuleClient) Run() error {
 		}
 
 		if active == rc.actionState {
-			// actions run on state transitions only; a rule that stays
-			// active still re-sends any notification whose repeat interval
-			// has come due
+			// actions run on state transitions only, except that an action
+			// of the current state that has never run, on a new rule or one
+			// just added, runs now, so the rule's outputs follow its state
+			// rather than whatever the nodes default to
+			if !rc.config.Disabled {
+				pending := rc.config.ActionsInactive
+				if active {
+					pending = rc.config.Actions
+				}
+
+				err := rc.ruleRunActions(pending, id, true)
+				if err != nil {
+					log.Println("Error running rule actions:", err)
+				}
+			}
+
+			// a rule that stays active still re-sends any notification
+			// whose repeat interval has come due
 			if active {
 				rc.ruleRepeatNotifications(id)
 			}
@@ -366,7 +393,7 @@ func (rc *RuleClient) Run() error {
 		rc.actionState = active
 
 		if active {
-			err := rc.ruleRunActions(rc.config.Actions, id)
+			err := rc.ruleRunActions(rc.config.Actions, id, false)
 			if err != nil {
 				log.Println("Error running rule actions:", err)
 			}
@@ -376,7 +403,7 @@ func (rc *RuleClient) Run() error {
 				log.Println("Error running rule inactive actions:", err)
 			}
 		} else {
-			err := rc.ruleRunActions(rc.config.ActionsInactive, id)
+			err := rc.ruleRunActions(rc.config.ActionsInactive, id, false)
 			if err != nil {
 				log.Println("Error running rule actions:", err)
 			}
@@ -463,15 +490,18 @@ done:
 	return rc.upSub.Unsubscribe()
 }
 
-// seedConditions runs the rule once for each node a point value condition
-// names, with that node's current points, so a condition is met from the
-// start when the value it watches is already there. Without it a condition
-// stays unmet until the node next sends a point, and a switch that is
-// already on would have to be turned off and on again before the rule
-// followed it. Actions run only if this is a change from the persisted
-// state, so a rule resuming in the state it finds runs nothing.
+// seedConditions loads each node a point value condition names with that
+// node's current points, then runs the rule once, so a condition is met from
+// the start when the value it watches is already there. Without it a
+// condition stays unmet until the node next sends a point, and a switch that
+// is already on would have to be turned off and on again before the rule
+// followed it. Every condition is loaded before the rule runs, so the first
+// state is computed from all of them. Actions run only if this is a change
+// from the persisted state, or the rule has none, so a rule resuming in the
+// state it finds runs nothing.
 func (rc *RuleClient) seedConditions(run func(id string, pts data.Points)) {
 	seen := map[string]bool{}
+	trigger := ""
 	for _, c := range rc.config.Conditions {
 		if c.ConditionType != data.PointValuePointValue || c.NodeID == "" || seen[c.NodeID] {
 			continue
@@ -487,8 +517,52 @@ func (rc *RuleClient) seedConditions(run func(id string, pts data.Points)) {
 			continue
 		}
 
-		run(c.NodeID, nodes[0].Points)
+		rc.ruleUpdateConditions(c.NodeID, nodes[0].Points)
+		trigger = c.NodeID
 	}
+
+	if trigger == "" && rc.stored[rc.config.ID] {
+		return
+	}
+
+	// evaluate schedules now rather than at the first tick, so a rule's
+	// first state is not computed with its schedules unmet
+	if rc.hasSchedule() {
+		rc.ruleUpdateConditions(rc.config.ID, data.Points{{
+			Time: time.Now(),
+			Type: data.PointTypeTrigger,
+		}})
+	}
+
+	run(trigger, nil)
+}
+
+// storedActive returns the IDs of the rule, its conditions, and its actions
+// that have an active point in the store. It reads them once at start, so a
+// restart publishes nothing for a node whose state is already stored, and an
+// action that has run before is not run again.
+func (rc *RuleClient) storedActive() map[string]bool {
+	stored := map[string]bool{}
+
+	check := func(nodes []data.NodeEdge, err error) {
+		if err != nil {
+			log.Printf("Rule %v: error reading stored state: %v", rc.config.Description, err)
+			return
+		}
+
+		for _, n := range nodes {
+			if _, ok := n.Points.Find(data.PointTypeActive, ""); ok {
+				stored[n.ID] = true
+			}
+		}
+	}
+
+	check(GetNodes(rc.nc, "all", rc.config.ID, "", false))
+	check(GetNodes(rc.nc, rc.config.ID, "all", data.NodeTypeCondition, false))
+	check(GetNodes(rc.nc, rc.config.ID, "all", data.NodeTypeAction, false))
+	check(GetNodes(rc.nc, rc.config.ID, "all", data.NodeTypeActionInactive, false))
+
+	return stored
 }
 
 // Stop sends a signal to the Run function to exit
@@ -749,6 +823,9 @@ func (rc *RuleClient) ruleApplyHeldState(now time.Time) {
 		cs.deadline = time.Time{}
 
 		if cs.raw == c.Active {
+			if !rc.stored[c.ID] {
+				rc.setConditionActive(i, cs.raw)
+			}
 			continue
 		}
 
@@ -805,6 +882,8 @@ func (rc *RuleClient) setConditionActive(i int, active bool) {
 	err := rc.sendPoint(rc.config.Conditions[i].ID, p)
 	if err != nil {
 		log.Println("Rule error sending point:", err)
+	} else {
+		rc.stored[rc.config.Conditions[i].ID] = true
 	}
 
 	rc.config.Conditions[i].Active = active
@@ -836,9 +915,10 @@ func (rc *RuleClient) ruleComputeActive() bool {
 	return allActive
 }
 
-// setRuleActive publishes the rule's active point when the state changes
+// setRuleActive publishes the rule's active point when the state changes, or
+// when the rule has no active point stored yet
 func (rc *RuleClient) setRuleActive(active bool) {
-	if active == rc.config.Active {
+	if active == rc.config.Active && rc.stored[rc.config.ID] {
 		return
 	}
 
@@ -848,6 +928,8 @@ func (rc *RuleClient) setRuleActive(active bool) {
 	err := rc.sendPoint(rc.config.ID, p)
 	if err != nil {
 		log.Println("Rule error sending point:", err)
+	} else {
+		rc.stored[rc.config.ID] = true
 	}
 
 	rc.config.Active = active
@@ -1029,9 +1111,9 @@ func (rc *RuleClient) actionError(actions []Action, i int, err error) {
 }
 
 // ruleRunActions runs rule actions
-func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string) error {
+func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string, onlyNew bool) error {
 	for i, a := range actions {
-		if a.Disabled {
+		if a.Disabled || (onlyNew && rc.stored[a.ID]) {
 			continue
 		}
 
@@ -1126,6 +1208,8 @@ func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string) err
 		err := rc.sendPoint(a.ID, p)
 		if err != nil {
 			log.Println("Error sending rule action point:", err)
+		} else {
+			rc.stored[a.ID] = true
 		}
 
 		actions[i].Active = true
@@ -1157,6 +1241,8 @@ func (rc *RuleClient) ruleInactiveActions(actions []Action) error {
 		err := rc.sendPoint(a.ID, p)
 		if err != nil {
 			log.Println("Error sending rule action point:", err)
+		} else {
+			rc.stored[a.ID] = true
 		}
 		actions[i].Active = false
 	}

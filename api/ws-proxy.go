@@ -87,7 +87,7 @@ func (p *websocketProxy) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 
 	remoteLoopback := remoteIsLoopback(req.RemoteAddr)
 
-	errc := make(chan error, 2)
+	done := make(chan struct{}, 2)
 
 	// browser to NATS, with the first message inspected
 	go func() {
@@ -95,7 +95,7 @@ func (p *websocketProxy) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 		for {
 			typ, msg, err := front.ReadMessage()
 			if err != nil {
-				errc <- err
+				done <- struct{}{}
 				return
 			}
 			if first {
@@ -103,12 +103,12 @@ func (p *websocketProxy) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 				if p.deviceAuthRequired && !remoteLoopback && connectHasToken(msg) {
 					log.Printf("WebSocket proxy: refusing token from %v, device auth is required",
 						req.RemoteAddr)
-					errc <- websocket.ErrCloseSent
+					done <- struct{}{}
 					return
 				}
 			}
 			if err := back.WriteMessage(typ, msg); err != nil {
-				errc <- err
+				done <- struct{}{}
 				return
 			}
 		}
@@ -119,17 +119,17 @@ func (p *websocketProxy) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 		for {
 			typ, msg, err := back.ReadMessage()
 			if err != nil {
-				errc <- err
+				done <- struct{}{}
 				return
 			}
 			if err := front.WriteMessage(typ, msg); err != nil {
-				errc <- err
+				done <- struct{}{}
 				return
 			}
 		}
 	}()
 
-	<-errc
+	<-done
 	// the other direction may still be writing; WriteControl is safe to
 	// call alongside it, WriteMessage is not
 	closeMsg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
