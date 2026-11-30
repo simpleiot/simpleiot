@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.5] - 2026-11-30
+
 ### Security
 
 - **WebSocket connections use a secure random mask key.** The WebSocket library
