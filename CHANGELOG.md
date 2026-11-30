@@ -11,6 +11,19 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A rule that has never been active now reports that it is off.** A schedule
+  on a new or restored instance used to have no active state until it first ran,
+  so a rule waiting for it to be off never fired. Each rule and condition now
+  reports its state once when it has none stored, and nothing extra on later
+  restarts.
+- **A rule's actions now set its outputs from the start.** An action that has
+  never run, on a new or restored instance or just added to a rule, runs when
+  the rule is in the state it belongs to. Before, a rule that started inactive
+  left its outputs at their defaults until it became active and inactive again,
+  so every relay an inactive rule should close stayed open.
+
 ## [0.36.3] - 2026-11-28
 
 ### Added

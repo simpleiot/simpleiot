@@ -126,6 +126,11 @@ Rule state is persisted, so a restart resumes in the state the rule was in and
 does not re-run the actions or re-send the notification for a state that has not
 changed.
 
+An action that has never run is the exception. On a new or restored instance, or
+when an action is added to a rule, it runs as soon as the rule is in the state
+it belongs to, so a rule that starts inactive still sets its outputs. Each
+action records that it has run in its `active` point.
+
 ### Notifications
 
 A notify action publishes a [notification](notifications.md) point on the rule
