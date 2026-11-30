@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Exports leave out whether a rule is active.** The active state of rules,
+  conditions, and actions describes the instance it came from, so an export now
+  matches wherever it is applied, and an action in an applied file runs as it
+  would on a new instance.
+
 ## [0.36.5] - 2026-11-30
 
 ### Security
