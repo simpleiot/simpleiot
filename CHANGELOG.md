@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.4] - 2026-11-30
+
 ### Fixed
 
 - **A rule that has never been active now reports that it is off.** A schedule
