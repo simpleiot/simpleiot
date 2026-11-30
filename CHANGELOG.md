@@ -11,6 +11,12 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Security
+
+- **WebSocket connections use a secure random mask key.** The WebSocket library
+  is updated to a version that fixes a weak random number source (GO-2026-6278),
+  which applies to the Shelly client and the WebSocket proxy.
+
 ## [0.36.4] - 2026-11-30
 
 ### Fixed
