@@ -11,16 +11,22 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.7] - 2026-12-01
+
 ### Fixed
 
-- **Shelly devices that have been given a name are found again.** A newer
-  Shelly with a name set announces itself under that name, and Simple IoT now
+- **Shelly devices that have been given a name are found again.** A newer Shelly
+  with a name set announces itself under that name, and Simple IoT now
   recognizes it and connects.
-- **Older Shelly devices pick up their address.** Gen1 devices such as the
-  RGBW2 and 1PM, whose network name carries only part of the device ID, now
-  connect instead of staying without an address.
+- **Older Shelly devices pick up their address.** Gen1 devices such as the RGBW2
+  and 1PM, whose network name carries only part of the device ID, now connect
+  instead of staying without an address.
+- **Exports leave out whether a rule is active.** The active state of rules,
+  conditions, and actions describes the instance it came from, so an export now
+  matches wherever it is applied, and an action in an applied file runs as it
+  would on a new instance.
 
-## [0.36.6] - 2026-11-30
+## [0.36.6] - 2026-12-01
 
 ### Fixed
 
