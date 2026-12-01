@@ -11,6 +11,12 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Shelly device that gets its address while running is fully set up.** A
+  device whose address was found after Simple IoT started now shows its model
+  and, for newer devices, receives live updates, without a restart.
+
 ## [0.36.7] - 2026-12-01
 
 ### Fixed
