@@ -45,4 +45,19 @@ func TestShellyIdentityMatches(t *testing.T) {
 	if shellyIdentityMatches(shellyDeviceInfo{}, "") {
 		t.Error("device with no MAC matched an empty id")
 	}
+
+	// a Gen1 hostname carries only the last six hex digits of the MAC
+	gen1 := shellyDeviceInfo{MAC: "58BF25D93C00"}
+	if !shellyIdentityMatches(gen1, "D93C00") {
+		t.Error("Gen1 short id did not match the end of its MAC")
+	}
+	if !shellyIdentityMatches(gen1, "d93c00") {
+		t.Error("Gen1 short id comparison is case sensitive")
+	}
+	if shellyIdentityMatches(gen1, "25D93C") {
+		t.Error("short id matched the middle of the MAC")
+	}
+	if shellyIdentityMatches(gen1, "3C00") {
+		t.Error("id shorter than six digits matched")
+	}
 }

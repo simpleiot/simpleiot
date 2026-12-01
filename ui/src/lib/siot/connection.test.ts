@@ -193,13 +193,15 @@ describe("Connection", () => {
 
 	test("reports an auth failure, and retries other failures", async () => {
 		const ev = events()
-		const authFail = env({} as SiotConnection, { connect: () => Promise.reject(new Error("auth")) })
+		const authFail = env({} as unknown as SiotConnection, {
+			connect: () => Promise.reject(new Error("auth")),
+		})
 		await new Connection(ev, authFail.env).connect("t")
 		expect(ev.calls).toEqual(["authFailed"])
 
 		const retries: number[] = []
 		const ev2 = events()
-		const down = env({} as SiotConnection, {
+		const down = env({} as unknown as SiotConnection, {
 			connect: () => Promise.reject(new Error("refused")),
 			setTimeout: (_f, ms) => retries.push(ms),
 		})

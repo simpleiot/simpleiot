@@ -664,8 +664,9 @@ func NodeWatcher[T any](nc *nats.Conn, id, parent string) (get func() T, stop fu
 // export usable as a provisioning file. It carries no node IDs, since nodes are
 // matched by description when a file is applied; a nodeID point, and the other
 // reference points in refTypes, is written as the description of the node it
-// points at. Points that carry no value, points
-// carrying raw bytes, tombstoned points, and point origins are all left out.
+// points at. Points that carry no value, points carrying raw bytes, tombstoned
+// points, point origins, and the active state of rules and their conditions
+// and actions are all left out.
 //
 // Exporting the root node exports what is under it rather than the node
 // itself: the root is the instance rather than configuration, and a file
@@ -1019,6 +1020,17 @@ func exportHomes(nodes []data.NodeEdgeChildren) (map[string]string, error) {
 
 // exportNodeYAML converts a fetched subtree into the file format. A node
 // reached through an edge other than its home is written as a mirror entry.
+// ruleStateTypes are the node types whose active point the rule client
+// publishes. An export leaves it out: it describes the state of the instance
+// exported, and an action marked active in a file would never run where the
+// file is applied.
+var ruleStateTypes = map[string]bool{
+	data.NodeTypeRule:           true,
+	data.NodeTypeCondition:      true,
+	data.NodeTypeAction:         true,
+	data.NodeTypeActionInactive: true,
+}
+
 func exportNodeYAML(nec data.NodeEdgeChildren, descriptions map[string]string, homes map[string]string) data.NodeYAML {
 	out := data.NodeYAML{Type: nec.Type}
 
@@ -1040,6 +1052,12 @@ func exportNodeYAML(nec data.NodeEdgeChildren, descriptions map[string]string, h
 	for _, p := range nec.Points {
 		if p.DataType == data.PointDataTypeUnknown && len(p.Data) == 0 {
 			// a point with no value says nothing in a file
+			continue
+		}
+
+		if p.Type == data.PointTypeActive && ruleStateTypes[nec.Type] {
+			// the rule client works this out, so it is state rather than
+			// configuration
 			continue
 		}
 
