@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.8] - 2026-12-01
+
 ### Added
 
 - **Install Simple IoT as an app.** On a phone or computer, the browser now
