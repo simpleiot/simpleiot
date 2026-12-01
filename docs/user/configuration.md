@@ -52,13 +52,13 @@ The following are currently defined:
     certificate is served without a restart.
   - `SIOT_NATS_TLS_KEY`: points to TLS certificate key
   - `SIOT_NATS_TLS_DIR`: a directory to find the certificate and key in, as an
-    alternative to the two paths above. The directory and its subdirectories
-    are searched for a certificate named `*.crt` or `fullchain.pem` with its key
+    alternative to the two paths above. The directory and its subdirectories are
+    searched for a certificate named `*.crt` or `fullchain.pem` with its key
     beside it as `*.key` or `privkey.pem`, and the certificate issued most
     recently is used. That matches the directories Caddy and certbot write, so
     the setting can point at either tool's store for a domain, such as Caddy's
-    `certificates/` directory. The search runs again when the files are
-    checked for a change, so a renewal under another issuer is picked up too.
+    `certificates/` directory. The search runs again when the files are checked
+    for a change, so a renewal under another issuer is picked up too.
   - `SIOT_NATS_TLS_DOMAIN`: the instance's public name. When set, Simple IoT
     obtains a certificate for it from an ACME CA (Let's Encrypt by default),
     serves it on the NATS, MQTT, and NATS WebSocket listeners, keeps it under
@@ -166,7 +166,9 @@ key:
 
 Points that a file does not need to carry are left out of an export. The
 `nodeType` edge point is one of them, since the node type is the key each node
-is written under, and the system fills it in when a file is applied.
+is written under, and the system fills it in when a file is applied. The
+`active` point on rules, conditions, and actions is another, since the rule
+works it out where the file is applied.
 
 ### How nodes are found
 
