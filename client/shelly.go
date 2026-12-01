@@ -3,6 +3,7 @@ package client
 import (
 	"log"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -115,7 +116,7 @@ done:
 
 		case ePtr := <-entriesCh:
 			e := *ePtr // copy to avoid data race with mdns goroutine
-			if !shellyHost(e.Host) {
+			if !shellyEntry(e) {
 				break
 			}
 
@@ -138,7 +139,13 @@ done:
 				break
 			}
 
+			// A Gen2 or later device that has been given a name answers with
+			// that name as its hostname, which carries no serial. Its MAC is
+			// the same serial its default hostname would carry.
 			id := shellyDeviceID(e.Host)
+			if id == "" {
+				id = strings.ToUpper(di.MAC)
+			}
 			if id == "" {
 				break
 			}
@@ -259,6 +266,24 @@ var reShellyHost = regexp.MustCompile(`(?i)^shelly.*-([0-9a-f]+)\.local\.?$`)
 // shellyHost reports whether an mDNS hostname belongs to a Shelly device.
 func shellyHost(host string) bool {
 	return reShellyHost.MatchString(host)
+}
+
+// shellyEntry reports whether an mDNS answer may come from a Shelly device:
+// its hostname is a Shelly one, or its TXT record carries the gen and app
+// fields a Gen2 or later device advertises. The second covers a device that
+// has been given a name, which it then answers with in place of its default
+// hostname, such as Whole-house-fan.local. The device itself is asked what
+// it is before anything is done with it.
+func shellyEntry(e mdns.ServiceEntry) bool {
+	if shellyHost(e.Host) {
+		return true
+	}
+	var gen, app bool
+	for _, f := range e.InfoFields {
+		gen = gen || strings.HasPrefix(f, "gen=")
+		app = app || strings.HasPrefix(f, "app=")
+	}
+	return gen && app
 }
 
 // shellyDeviceID returns the serial number in the mDNS hostname, which

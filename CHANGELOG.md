@@ -11,6 +11,15 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Shelly devices that have been given a name are found again.** A newer
+  Shelly with a name set announces itself under that name, and Simple IoT now
+  recognizes it and connects.
+- **Older Shelly devices pick up their address.** Gen1 devices such as the
+  RGBW2 and 1PM, whose network name carries only part of the device ID, now
+  connect instead of staying without an address.
+
 ## [0.36.6] - 2026-11-30
 
 ### Fixed

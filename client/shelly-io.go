@@ -65,9 +65,18 @@ func shellyAddr(ip string) (string, error) {
 
 // shellyIdentityMatches reports whether the device that answered at an
 // address is the one an mDNS hostname names, by comparing the MAC the
-// device reports with the serial in the hostname.
+// device reports with the serial in the hostname. Many Gen1 devices put only
+// the last six hex digits of the MAC in their hostname, such as
+// shellyrgbw2-D93C00 for 58BF25D93C00, so a six digit id matches the end of
+// the MAC.
 func shellyIdentityMatches(di shellyDeviceInfo, deviceID string) bool {
-	return di.MAC != "" && strings.EqualFold(di.MAC, deviceID)
+	if di.MAC == "" || deviceID == "" {
+		return false
+	}
+	if strings.EqualFold(di.MAC, deviceID) {
+		return true
+	}
+	return len(deviceID) == 6 && strings.HasSuffix(strings.ToUpper(di.MAC), strings.ToUpper(deviceID))
 }
 
 // shellyDeviceInfo is the response to GET /shelly, the one request both
