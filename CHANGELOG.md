@@ -11,6 +11,25 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.8] - 2026-12-01
+
+### Added
+
+- **Install Simple IoT as an app.** On a phone or computer, the browser now
+  offers to install the interface, which then opens in its own window with the
+  Simple IoT icon, like any other app. This needs the instance to be reached
+  over HTTPS.
+
+### Fixed
+
+- **A Shelly device that gets its address while running is fully set up.** A
+  device whose address was found after Simple IoT started now shows its model
+  and, for newer devices, receives live updates, without a restart.
+- **Dashboards pick up nodes added after they open.** A widget whose path names
+  a node that did not exist yet, such as one provisioned in the same change as
+  the widget, now fills in once the node arrives instead of staying faded until
+  the page is reloaded.
+
 ## [0.36.7] - 2026-12-01
 
 ### Fixed

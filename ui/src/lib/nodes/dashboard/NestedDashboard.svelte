@@ -10,8 +10,8 @@
 	import { isTombstone, type Node } from "#lib/siot/node.ts"
 	import { getBestDesc, type Point } from "#lib/siot/point.ts"
 	import { store } from "#lib/siot/store.ts"
-	import { SvelteMap } from "svelte/reactivity"
 	import { bindingPaths, boundNodeIds, parseBindings } from "./bindings.ts"
+	import { BoundPaths } from "./boundPaths.svelte.ts"
 	import Dashboard from "./Dashboard.svelte"
 
 	let {
@@ -60,22 +60,14 @@
 	)
 
 	// relative paths are resolved from via, as the dashboard page does
-	const pathIds = new SvelteMap<string, string>()
+	const bound = new BoundPaths(store)
 	$effect(() => {
-		const from = via
-		const paths = new Set(children.flatMap((c) => bindingPaths(c)))
-		for (const p of paths) {
-			const k = `${from}|${p}`
-			if (pathIds.has(k)) {
-				continue
-			}
-			pathIds.set(k, "")
-			void store.resolvePath(from, p).then((nodeId) => {
-				pathIds.set(k, nodeId ?? "")
-			})
-		}
+		bound.update(
+			via,
+			children.flatMap((c) => bindingPaths(c))
+		)
 	})
-	const resolvePath = (p: string) => pathIds.get(`${via}|${p}`) || undefined
+	const resolvePath = (p: string) => bound.get(via, p)
 
 	// the watcher is unregistered when this component goes or its key
 	// changes, in an effect of its own, so refreshing the wanted set below

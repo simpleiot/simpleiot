@@ -26,8 +26,12 @@
 		if (!auth.user && !onSignIn) {
 			const here = page.url.pathname + page.url.search
 			const next = here === "/" ? "" : `?next=${encodeURIComponent(here)}`
+			// the path is resolved; only the query is appended
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			void goto(`${resolve("/sign-in")}${next}`, { replace: true })
 		} else if (auth.user && onSignIn) {
+			// next is a path this app served, so it is resolved already
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			void goto(nextPath(page.url.searchParams.get("next")) ?? resolve("/"), {
 				replace: true,
 			})
