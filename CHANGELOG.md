@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.9] - 2026-12-01
+
 ### Fixed
 
 - **Device nodes shared into an upstream group survive a restart.** A device's
