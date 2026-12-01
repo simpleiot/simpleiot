@@ -155,6 +155,63 @@ test("resolvePath follows type and description segments from a node", async () =
 	expect(await store.resolvePath("A", "bad")).toBeUndefined()
 })
 
+test("a path that stops short is retried once a child arrives where it stopped", async () => {
+	const nodes = [
+		group("G", "root"),
+		{ ...group("A", "G"), type: "device", points: [newText("description", "0", "Station A")] },
+	]
+	// subscriptions the test can deliver to, by subject
+	const subs = new Map<string, (m: unknown) => void>()
+	const base = env(nodes)
+	const e: Env = {
+		...base,
+		connect: async (...args: Parameters<Env["connect"]>) => {
+			const conn = await base.connect(...args)
+			conn.subscribe = ((subject: string) => {
+				const queue: unknown[] = []
+				let wake: (() => void) | null = null
+				subs.set(subject, (m) => {
+					queue.push(m)
+					wake?.()
+				})
+				return {
+					unsubscribe: () => subs.delete(subject),
+					[Symbol.asyncIterator]: () => ({
+						next: async () => {
+							while (queue.length === 0) {
+								await new Promise<void>((r) => (wake = r))
+							}
+							return { value: queue.shift(), done: false }
+						},
+					}),
+				}
+			}) as unknown as typeof conn.subscribe
+			return conn
+		},
+	}
+	const store = new TreeStore(e)
+	store.start("t", () => undefined)
+	await vi.waitFor(() => {
+		expect(store.ready).toBe(true)
+	})
+
+	expect(await store.resolvePath("G", "device/station a/variable/v")).toBeUndefined()
+	const version = store.pathsVersion
+	await vi.waitFor(() => {
+		expect(subs.has("up.G.*.A.*.*")).toBe(true)
+	})
+
+	// the variable is made, and its edge to A arrives
+	const v = { ...group("v", "A"), type: "variable", points: [newText("description", "0", "v")] }
+	nodes.push(v)
+	subs.get("up.G.*.A.*.*")?.({ nodeId: "v", parentId: "A", points: [] })
+	await vi.waitFor(() => {
+		expect(store.pathsVersion).toBe(version + 1)
+	})
+	expect(await store.resolvePath("G", "device/station a/variable/v")).toBe("v")
+	await store.stop()
+})
+
 test("the page reloads when the server comes back with a new version", async () => {
 	let version = "v1"
 	let reloads = 0
