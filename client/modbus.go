@@ -400,6 +400,9 @@ func (c *ModbusClient) validate() string {
 		if c.config.Port == "" {
 			return "modbus port is not set"
 		}
+		if modbus.IsVirtualPort(c.config.Port) {
+			break
+		}
 		if _, err := strconv.Atoi(c.config.Baud); err != nil {
 			return fmt.Sprintf("invalid modbus baud: %v", c.config.Baud)
 		}
@@ -459,6 +462,20 @@ func (c *ModbusClient) SetupPort() error {
 
 	switch c.config.Protocol {
 	case data.PointValueRTU:
+		if modbus.IsVirtualPort(c.config.Port) {
+			role := modbus.TransportClient
+			timeout := time.Millisecond * time.Duration(c.config.Timeout)
+			if c.config.ClientServer == data.PointValueServer {
+				role, timeout = modbus.TransportServer, 0
+			}
+			vport, err := modbus.OpenVirtualPort(c.config.Port, role, timeout)
+			if err != nil {
+				return err
+			}
+			transport = modbus.NewRTU(vport)
+			break
+		}
+
 		baud, err := strconv.Atoi(c.config.Baud)
 		if err != nil {
 			return fmt.Errorf("invalid baud: %v", c.config.Baud)

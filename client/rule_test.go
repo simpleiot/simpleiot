@@ -304,6 +304,175 @@ func TestRuleStartsFromCurrentValue(t *testing.T) {
 	r.checkVout(1, "active action ran", "0")
 }
 
+// sendNodeWithoutActive sends a node without its active point, as a node
+// created by provisioning or the UI arrives, where encoding the struct would
+// store active = 0 from the start.
+func sendNodeWithoutActive[T any](t *testing.T, nc *nats.Conn, node T) {
+	ne, err := data.Encode(node)
+	if err != nil {
+		t.Fatal("Error encoding node: ", err)
+	}
+
+	var pts data.Points
+	for _, p := range ne.Points {
+		if p.Type != data.PointTypeActive {
+			pts = append(pts, p)
+		}
+	}
+	ne.Points = pts
+
+	if err := client.SendNode(nc, ne, "test"); err != nil {
+		t.Fatal("Error sending node: ", err)
+	}
+}
+
+// TestRulePublishesInitialState checks that a rule and its condition that
+// have never been active still publish an active point of 0, once. Another
+// rule's condition may read that point, and a missing point is never met.
+func TestRulePublishesInitialState(t *testing.T) {
+	r, err := setupRuleTest(t, 1)
+	if err != nil {
+		t.Fatal("Rule test setup failed: ", err)
+	}
+
+	defer r.stop()
+	defer r.voutStop()
+
+	rule := client.Rule{
+		ID:          "ID-rule-new",
+		Parent:      r.root.ID,
+		Description: "new rule",
+	}
+	sendNodeWithoutActive(t, r.nc, rule)
+
+	cond := client.Condition{
+		ID:            "ID-condition-new",
+		Parent:        rule.ID,
+		Description:   "new cond vin high",
+		ConditionType: data.PointValuePointValue,
+		PointType:     data.PointTypeValue,
+		ValueType:     data.PointValueOnOff,
+		NodeID:        r.vin.ID,
+		Operator:      data.PointValueEqual,
+		Value:         1,
+	}
+	sendNodeWithoutActive(t, r.nc, cond)
+
+	// wait for the rule client to start with its condition
+	time.Sleep(250 * time.Millisecond)
+
+	// activeTime returns when the node's active point was set, failing the
+	// test if it stays missing or is not 0
+	activeTime := func(id, msg string) time.Time {
+		start := time.Now()
+		for {
+			nodes, err := client.GetNodes(r.nc, "all", id, "", false)
+			if err != nil {
+				t.Fatal("Error getting node: ", err)
+			}
+			if len(nodes) > 0 {
+				if p, ok := nodes[0].Points.Find(data.PointTypeActive, ""); ok {
+					if p.Val() != 0 {
+						t.Fatalf("%v: active is %v, expected 0", msg, p.Val())
+					}
+					return p.Time
+				}
+			}
+			if time.Since(start) > time.Second {
+				t.Fatalf("%v: no active point", msg)
+			}
+			<-time.After(time.Millisecond * 10)
+		}
+	}
+
+	// the input arrives off, which leaves the condition and the rule in
+	// the state they started in
+	r.sendPoint(r.vin.ID, data.NewPointFloat(data.PointTypeValue, "", 0))
+
+	ruleTime := activeTime(rule.ID, "rule")
+	condTime := activeTime(cond.ID, "condition")
+
+	// once stored, an unchanged state is not published again
+	r.sendPoint(r.vin.ID, data.NewPointFloat(data.PointTypeValue, "", 0))
+	time.Sleep(100 * time.Millisecond)
+
+	if !activeTime(rule.ID, "rule").Equal(ruleTime) {
+		t.Error("rule active was published again with no change")
+	}
+	if !activeTime(cond.ID, "condition").Equal(condTime) {
+		t.Error("condition active was published again with no change")
+	}
+}
+
+// TestRuleRunsInactiveActionsOnFirstStart checks that a new rule whose
+// conditions start unmet runs its inactive actions. The rule has never run
+// its actions, so its outputs would otherwise stay at whatever the nodes
+// default to until the rule first became active and inactive again.
+func TestRuleRunsInactiveActionsOnFirstStart(t *testing.T) {
+	r, err := setupRuleTest(t, 1)
+	if err != nil {
+		t.Fatal("Rule test setup failed: ", err)
+	}
+
+	defer r.stop()
+	defer r.voutStop()
+
+	// the input is already off when the rule is created
+	r.sendPoint(r.vin.ID, data.NewPointFloat(data.PointTypeValue, "", 0))
+
+	out := client.Variable{
+		ID:          "ID-varout-new",
+		Parent:      r.root.ID,
+		Description: "var out new",
+	}
+	if err := client.SendNodeType(r.nc, out, "test"); err != nil {
+		t.Fatal("Error sending out node: ", err)
+	}
+
+	outGet, outStop, err := client.NodeWatcher[client.Variable](r.nc, out.ID, out.Parent)
+	if err != nil {
+		t.Fatal("Error watching out node: ", err)
+	}
+	defer outStop()
+
+	rule := client.Rule{
+		ID:          "ID-rule-new",
+		Parent:      r.root.ID,
+		Description: "new rule",
+	}
+	sendNodeWithoutActive(t, r.nc, rule)
+
+	sendNodeWithoutActive(t, r.nc, client.Condition{
+		ID:            "ID-condition-new",
+		Parent:        rule.ID,
+		Description:   "new cond vin high",
+		ConditionType: data.PointValuePointValue,
+		PointType:     data.PointTypeValue,
+		ValueType:     data.PointValueOnOff,
+		NodeID:        r.vin.ID,
+		Operator:      data.PointValueEqual,
+		Value:         1,
+	})
+
+	sendNodeWithoutActive(t, r.nc, client.ActionInactive{
+		ID:          "ID-action-inactive-new",
+		Parent:      rule.ID,
+		Description: "new action inactive",
+		Action:      data.PointValueSetValue,
+		PointType:   data.PointTypeValue,
+		NodeID:      out.ID,
+		Value:       5,
+	})
+
+	start := time.Now()
+	for outGet().Value["0"] != 5 {
+		if time.Since(start) > 2*time.Second {
+			t.Fatal("the inactive action did not run when the rule started")
+		}
+		<-time.After(time.Millisecond * 10)
+	}
+}
+
 /*
 leave everything enabled and toggle vin and watch vout toggle -- same as the TestRules() function. This ensures that your test is setup correctly.
 disable rule, set vin and verify vout does not get set. Then clear vin.

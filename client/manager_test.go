@@ -199,7 +199,7 @@ func TestManager(t *testing.T) {
 	}
 
 	select {
-	case <-startErr:
+	case err := <-startErr:
 		t.Fatal("Manager start returned an error: ", err)
 	default:
 		// all is well
@@ -306,7 +306,7 @@ func TestManagerAddRemove(t *testing.T) {
 	}
 
 	select {
-	case <-startErr:
+	case err := <-startErr:
 		t.Fatal("Manager start returned an error: ", err)
 	default:
 		// all is well

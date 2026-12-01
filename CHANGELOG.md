@@ -11,14 +11,45 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.5] - 2026-11-30
+
 ### Security
 
-## [0.36.3] - 2026-11-23
+- **WebSocket connections use a secure random mask key.** The WebSocket library
+  is updated to a version that fixes a weak random number source (GO-2026-6278),
+  which applies to the Shelly client and the WebSocket proxy.
 
-- **WebSocket connections use a secure random mask key.** The gorilla/websocket
-  library is updated past GO-2026-6278, which generated mask keys with a weak
-  random number generator. This covers the Shelly client and the WebSocket
-  proxy.
+## [0.36.4] - 2026-11-30
+
+### Fixed
+
+- **A rule that has never been active now reports that it is off.** A schedule
+  on a new or restored instance used to have no active state until it first ran,
+  so a rule waiting for it to be off never fired. Each rule and condition now
+  reports its state once when it has none stored, and nothing extra on later
+  restarts.
+- **A rule's actions now set its outputs from the start.** An action that has
+  never run, on a new or restored instance or just added to a rule, runs when
+  the rule is in the state it belongs to. Before, a rule that started inactive
+  left its outputs at their defaults until it became active and inactive again,
+  so every relay an inactive rule should close stayed open.
+
+## [0.36.3] - 2026-11-28
+
+### Added
+
+- **Simulate Modbus RTU devices without hardware.** An RTU bus whose port is
+  `virtual:<name>` connects to every other bus with that port in the same
+  instance, so server buses can stand in for the I/O modules a client polls. See
+  [simulating devices](docs/user/modbus.md#simulating-devices).
+
+### Changed
+
+- **A change to a provisioning file applies the files after it again.** A later
+  file that overrides a point, such as a test file moving a bus to a simulated
+  port, now keeps its value when an earlier file is edited. A value edited in
+  the UI is reset when the file that sets it, or any file before it, changes.
+  See [provisioning](docs/user/configuration.md#configuration-provisioning).
 
 ## [0.36.2] - 2026-11-23
 
