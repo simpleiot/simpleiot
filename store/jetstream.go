@@ -91,6 +91,10 @@ type DbJetStream struct {
 	// pointOrigin tracks which instance wrote each tip
 	// (nodeID -> "type|key" -> origin instance ID)
 	pointOrigin map[string]map[string]string
+	// localPoints holds the nodes with points stored in this instance's
+	// own boundary, by this instance or its upstream. A downstream
+	// instance cannot write there, so it is what ownedHere trusts.
+	localPoints map[string]bool
 
 	// streams caches handles for origin streams this instance has
 	// ensured, so the ensure path hits the JetStream API once per
@@ -191,6 +195,7 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		edgeCache:   NewEdgeCache(),
 		pointCache:  make(map[string]data.Points),
 		pointOrigin: make(map[string]map[string]string),
+		localPoints: make(map[string]bool),
 		streams:     make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
 	}
@@ -526,6 +531,10 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 		}
 
 		db.mergePointTip(id, pIn, origin)
+	}
+
+	if boundary == origin {
+		db.markLocalPoints(id)
 	}
 
 	return nil
@@ -975,6 +984,10 @@ func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter stri
 			continue
 		}
 
+		if tok[1] == db.meta.RootID {
+			db.markLocalPoints(tok[3])
+		}
+
 		for _, p := range pts {
 			if p.Type == "" {
 				p.Type = tok[5]
@@ -1419,6 +1432,7 @@ func (db *DbJetStream) reset() error {
 	db.pointMu.Lock()
 	db.pointCache = make(map[string]data.Points)
 	db.pointOrigin = make(map[string]map[string]string)
+	db.localPoints = make(map[string]bool)
 	db.pointMu.Unlock()
 	db.streamMu.Lock()
 	db.streams = make(map[string]jetstream.Stream)

@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Device nodes shared into an upstream group survive a restart.** A device's
+  node that the upstream had mirrored into one of its own groups, along with
+  everything below it, no longer disappears from the upstream after the upstream
+  restarts.
+
 ## [0.36.8] - 2026-12-01
 
 ### Added
