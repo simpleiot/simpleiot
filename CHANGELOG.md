@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Added
+
+- **Install Simple IoT as an app.** On a phone or computer, the browser now
+  offers to install the interface, which then opens in its own window with the
+  Simple IoT icon, like any other app. This needs the instance to be reached
+  over HTTPS.
+
 ### Fixed
 
 - **A Shelly device that gets its address while running is fully set up.** A
