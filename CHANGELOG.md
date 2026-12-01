@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.6] - 2026-11-30
+
+### Fixed
+
+- **Rule errors clear when the failing action or condition is deleted.** A rule
+  no longer keeps showing an error from a child that has been removed.
+
 ## [0.36.5] - 2026-11-30
 
 ### Security

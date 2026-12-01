@@ -473,6 +473,63 @@ func TestRuleRunsInactiveActionsOnFirstStart(t *testing.T) {
 	}
 }
 
+// TestRuleErrorClearsWhenActionDeleted gives the rule an action that fails,
+// so its error rolls up to the rule, and then deletes that action. The rule
+// error clears, because no remaining child reports one.
+func TestRuleErrorClearsWhenActionDeleted(t *testing.T) {
+	r, err := setupRuleTest(t, 1)
+	if err != nil {
+		t.Fatal("Rule test setup failed: ", err)
+	}
+
+	defer r.stop()
+	defer r.voutStop()
+
+	ruleGet, ruleStop, err := client.NodeWatcher[client.Rule](r.nc, r.r.ID, r.r.Parent)
+	if err != nil {
+		t.Fatal("Error watching rule: ", err)
+	}
+	defer ruleStop()
+
+	waitError := func(match func(string) bool, msg string) {
+		start := time.Now()
+		for !match(ruleGet().Error) {
+			if time.Since(start) > 2*time.Second {
+				t.Fatalf("rule error is %q: %v", ruleGet().Error, msg)
+			}
+			<-time.After(time.Millisecond * 10)
+		}
+	}
+
+	// an action with no target node fails every time it runs
+	bad := client.Action{
+		ID:          "ID-action-bad",
+		Parent:      r.r.ID,
+		Description: "action with no target",
+		Action:      data.PointValueSetValue,
+		PointType:   data.PointTypeValue,
+		Value:       1,
+	}
+
+	err = client.SendNodeType(r.nc, bad, "test")
+	if err != nil {
+		t.Fatal("Error sending bad action: ", err)
+	}
+
+	// give the rule client time to pick up the new child
+	time.Sleep(250 * time.Millisecond)
+
+	r.sendPoint(r.vin.ID, data.NewPointFloat(data.PointTypeValue, "", 1))
+	waitError(func(e string) bool { return e != "" }, "error rolls up from the failing action")
+
+	err = client.DeleteNode(r.nc, bad.ID, bad.Parent, "test")
+	if err != nil {
+		t.Fatal("Error deleting bad action: ", err)
+	}
+
+	waitError(func(e string) bool { return e == "" }, "error clears after the failing action is deleted")
+}
+
 /*
 leave everything enabled and toggle vin and watch vout toggle -- same as the TestRules() function. This ensures that your test is setup correctly.
 disable rule, set vin and verify vout does not get set. Then clear vin.

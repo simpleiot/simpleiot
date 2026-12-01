@@ -262,6 +262,11 @@ func (rc *RuleClient) Run() error {
 
 	rc.stored = rc.storedActive()
 
+	// the rule error rolls up from its children. Deleting a child restarts
+	// this client, so working it out again here clears an error that belonged
+	// to a child that is gone.
+	rc.processError("")
+
 	// watch all points that flow through parent node
 	// TODO: we should optimize this so we only watch the nodes
 	// that are in the conditions
