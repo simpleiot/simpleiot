@@ -137,12 +137,12 @@ siot.example.com {
 Devices and MQTT clients that connect to the NATS port (4222) or the MQTT port
 directly do not go through Caddy, so those listeners need a certificate of their
 own. Set `SIOT_NATS_TLS_DOMAIN` to the instance's name and Simple IoT obtains
-one from Let's Encrypt and renews it, keeping it under `SIOT_DATA/certs`. The
-CA validates the name by fetching a path under `/.well-known/acme-challenge/`,
+one from Let's Encrypt and renews it, keeping it under `SIOT_DATA/certs`. The CA
+validates the name by fetching a path under `/.well-known/acme-challenge/`,
 which Caddy proxies to Simple IoT like any other request, so the Caddyfile above
 needs no change. Caddy and Simple IoT each hold their own certificate for the
-name. See the [configuration page](configuration.md) for the settings,
-including a staging CA to try first, and the
+name. See the [configuration page](configuration.md) for the settings, including
+a staging CA to try first, and the
 [security reference](../ref/security.md#server) for what the challenge route
 exposes.
 
