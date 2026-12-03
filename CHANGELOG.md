@@ -11,6 +11,20 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Changed
+
+- **Points can hold more than 64 KB, such as a large SVG drawing.** A point's
+  text or data can now be up to 1 MB, the largest message SIOT sends, and the
+  web UI and the Go and Python clients report a clear error past that. A node's
+  points together still have to fit in one 1 MB reply. Existing stores and
+  points read as before, but an instance on an older version cannot read a point
+  over 64 KB that a newer one sends it.
+
+### Fixed
+
+- **Go clients no longer send an unreadable point when its data is over 64 KB.**
+  Such a point is now sent intact.
+
 ## [0.36.9] - 2026-12-01
 
 ### Fixed

@@ -1,8 +1,9 @@
 """Points, nodes, and their binary wire encoding.
 
 This mirrors ``data/point.go`` and ``data/node.go`` in the Go code. Integers
-are little endian, strings and byte fields carry a two-byte length, time is
-int64 nanoseconds since the epoch, and a node reply starts with a version
+are little endian, strings and byte fields carry a two-byte length (0xFFFF and
+then a four-byte length for a field of 0xFFFF bytes or more), time is int64
+nanoseconds since the epoch, and a node reply starts with a version
 byte and an error string.
 
 The tests check this module against the fixtures ``data/point_fixture_test.go``
@@ -32,6 +33,10 @@ __all__ = [
 NODE_FRAME_VERSION = 1
 MAX_POINTS_PER_MESSAGE = 10000
 MAX_NODES_PER_FRAME = 10000
+# the largest NATS message SIOT sends (data.MaxMessageSize)
+MAX_MESSAGE_SIZE = 1024 * 1024
+# the two-byte length that marks a long field (data.longField)
+_LONG_FIELD = 0xFFFF
 
 # the error string the server sends when a node does not exist
 # (data.ErrDocumentNotFound)
@@ -247,9 +252,10 @@ class _Writer:
         self.buf += struct.pack("<q", v)
 
     def bytes(self, b: bytes) -> None:
-        if len(b) > 0xFFFF:
-            raise ValueError(f"field of {len(b)} bytes is too long to encode")
-        self.buf += struct.pack("<H", len(b))
+        if len(b) < _LONG_FIELD:
+            self.buf += struct.pack("<H", len(b))
+        else:
+            self.buf += struct.pack("<HI", _LONG_FIELD, len(b))
         self.buf += b
 
     def string(self, s: str) -> None:
@@ -282,6 +288,13 @@ class _Reader:
 
     def bytes(self) -> bytes:
         n = struct.unpack("<H", self._take(2, "length"))[0]
+        if n == _LONG_FIELD:
+            n = struct.unpack("<I", self._take(4, "long length"))[0]
+            if n > MAX_MESSAGE_SIZE:
+                raise ValueError(
+                    f"decode: field length {n} is larger than the "
+                    f"{MAX_MESSAGE_SIZE} byte message limit"
+                )
         return bytes(self._take(n, "bytes"))
 
     def string(self) -> str:
@@ -329,9 +342,17 @@ def _decode_points_from(r: _Reader) -> list[Point]:
 
 
 def encode_points(points: list[Point]) -> bytes:
-    """Returns the wire encoding of a list of points."""
+    """Returns the wire encoding of a list of points.
+
+    Raises ValueError when the encoding is larger than MAX_MESSAGE_SIZE.
+    """
     w = _Writer()
     _encode_points_to(w, points)
+    if len(w.buf) > MAX_MESSAGE_SIZE:
+        raise ValueError(
+            f"points encode to {len(w.buf)} bytes, larger than the "
+            f"{MAX_MESSAGE_SIZE} byte message limit"
+        )
     return bytes(w.buf)
 
 

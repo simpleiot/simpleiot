@@ -43,6 +43,9 @@ export interface Node {
 	edgePoints: Point[]
 }
 
+/** The largest NATS message SIOT sends, in bytes. */
+export declare const maxMessageSize: number
+
 export declare function encodePoints(points: readonly PointInput[]): Uint8Array
 export declare function decodePoints(data: Uint8Array): Point[]
 export declare function decodeNodes(data: Uint8Array): Node[]

@@ -5,7 +5,12 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
-import { decodeNodes, decodePoints, encodePoints } from "./codec.js"
+import {
+	decodeNodes,
+	decodePoints,
+	encodePoints,
+	maxMessageSize,
+} from "./codec.js"
 import { inboxPrefix, userIdFromToken } from "./siot-nats.js"
 
 const fixture = (name) =>
@@ -53,7 +58,9 @@ test("round-trips signed ints at every width", () => {
 })
 
 test("reads an empty key as 0, the way the store keeps it", () => {
-	const [p] = decodePoints(encodePoints([{ type: "tombstone", key: "", value: 1 }]))
+	const [p] = decodePoints(
+		encodePoints([{ type: "tombstone", key: "", value: 1 }])
+	)
 	assert.equal(p.key, "0")
 })
 
@@ -82,4 +89,26 @@ test("reads the user ID from a token", () => {
 	assert.equal(userIdFromToken(`eyJhbGciOiJIUzI1NiJ9.${payload}.sig`), "user-1")
 	assert.equal(userIdFromToken("garbage"), "")
 	assert.equal(inboxPrefix("user-1"), "_INBOX_user-1")
+})
+
+test("round-trips a field longer than 64 KB", () => {
+	const text = "a".repeat(70000)
+	const points = [
+		{ type: "svg", key: "0", time: "2026-09-01T12:30:45.000Z", text },
+	]
+	const got = encodePoints(points)
+	// count, type, key, time, and data type come before the data length
+	assert.deepEqual(
+		[...got.subarray(21, 27)],
+		[0xff, 0xff, 0x70, 0x11, 0x01, 0x00]
+	)
+	assert.equal(decodePoints(got)[0].text, text)
+})
+
+test("refuses points larger than the message limit", () => {
+	const text = "a".repeat(maxMessageSize)
+	assert.throws(
+		() => encodePoints([{ type: "svg", key: "0", text }]),
+		/message limit/
+	)
 })

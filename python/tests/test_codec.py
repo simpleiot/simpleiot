@@ -176,3 +176,17 @@ def test_ids():
     assert a[-1] in "048cgmrw"
     assert not valid_id("") and not valid_id("-a") and not valid_id("a.b")
     assert not valid_id("a" * 65) and valid_id("a" * 64)
+
+
+def test_long_field_round_trips():
+    text = "a" * 70000
+    data = encode_points([Point("svg", text)])
+    # a field of 0xFFFF bytes or more is marked with 0xFFFF and a uint32
+    assert b"\xff\xff\x70\x11\x01\x00" + b"a" in data
+    [p] = decode_points(data)
+    assert p.value == text
+
+
+def test_refuses_points_larger_than_the_message_limit():
+    with pytest.raises(ValueError, match="message limit"):
+        encode_points([Point("svg", "a" * (1024 * 1024))])

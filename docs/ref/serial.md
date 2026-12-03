@@ -123,14 +123,18 @@ Points are encoded using a compact binary format (see `data/point.go`
 ```
 count (4 bytes, little-endian uint32)
 repeated:
-  type (2 byte length prefix + string)
-  key (2 byte length prefix + string)
+  type (length prefix + string)
+  key (length prefix + string)
   time (8 bytes, little-endian int64, nanoseconds since epoch)
   dataType (1 byte: 0=unknown, 1=float, 2=int, 3=string, 4=JSON)
-  data (2 byte length prefix + bytes)
+  data (length prefix + bytes)
   tombstone (4 bytes, little-endian int32)
-  origin (2 byte length prefix + string)
+  origin (length prefix + string)
 ```
+
+A length prefix is 2 bytes, little-endian uint16, for a field shorter than
+65,535 bytes. A longer field has `0xffff` followed by its length as a 4 byte
+little-endian uint32.
 
 This encoding is used for low-rate samples, config, state, etc.
 
