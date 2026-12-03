@@ -3,33 +3,28 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/simpleiot/simpleiot.svg)](https://pkg.go.dev/github.com/simpleiot/simpleiot)
 [![Scc Count Badge](https://sloc.xyz/github/simpleiot/simpleiot/?category=code)](https://github.com/simpleiot/simpleiot/)
 
-**Simple IoT enables you to add remote sensor data, telemetry, configuration,
-and device management to your project or product.**
+**Enabling rich real-time interaction with remote devices.**
 
-Implementing IoT systems is hard. Most projects take way longer and cost more
-than they should. The fundamental problem is getting data from remote locations
-(edge) to a place where users can access it (cloud). We also need to update data
-and configuration at the edge in real time from any location. Simple IoT is an
-attempt to solve these problems by embracing the fact that IoT systems are
-inherently distributed and building on simple concepts that scale.
+_The simple way to build connected, complex edge systems._
 
 **Simple IoT** provides:
 
 - A single application with no dependencies that can be run in both cloud and
   edge instances
-- efficient synchronization of data in both directions
+- Painless synchronization of data in both directions. Write points, watch nodes
+  you are interested in, and SIOT does the rest
 - Local queuing of data at the edge while a device is offline, and automatic
   delivery of that backlog when the connection returns
-- A flexible UI to view configuration and current values
-- A rules engine that runs on all instances that can trigger notifications or
-  set data
-- Extensive support for Modbus - both server and client
-- Support for the Linux 1-wire subsystem.
-- Flexible graph organization of instances, users, groups, rules, and
-  configuration.
-- Integration with other services like InfluxDB and Twilio
-- A system that is easy to extend in any language using NATS.
-- A number of useful Go packages to use in your custom application
+- A flexible UI to view configuration.
+- Beautiful dashboards that are easy to create with AI generated custom SVG
+  widgets.
+- A rules engine that runs on any instance (cloud or edge) that can trigger
+  trigger on any data (config or telemetery).
+- Support for Modbus, 1-wire, Shelly IoT, Linux GPIO, MQTT, Linux IIO, GPS CAN,
+  and many other IO standards to come.
+- Integration with other services like Victoria Metrics and Twilio
+- A system that is easy to extend in
+  [any language](https://docs.simpleiot.org/python/index.html) using NATS.
 
 See [vision](docs/ref/vision.md), [architecture](docs/ref/architecture.md), and
 [integration](docs/ref/integration.md) for addition discussion on these points.
@@ -39,8 +34,8 @@ usage, and development information.
 
 ## Motivation
 
-This project was developed while building real-world IoT applications and has
-been driven by the following requirements:
+This project was developed while building real-world Industrial IoT applications
+and has been driven by the following requirements:
 
 - Data (state or configuration) can be changed anywhere — at edge devices or in
   the cloud and this data needs to be synchronized seamlessly between instances.
@@ -63,7 +58,8 @@ the way:
 
 1. Treat configuration and state data the same for purposes of storage and
    synchronization.
-2. Represent this data using simple types (Nodes and Points).
+2. Represent this data using simple types
+   ([Nodes and Points](https://docs.simpleiot.org/docs/ref/data.html)).
 3. Organize this data in a graph.
 4. All data flows through a message bus.
 5. Run the same application in the cloud and at the edge.
