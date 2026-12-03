@@ -175,8 +175,8 @@ version reports.
 
 ## Storing and Graphing
 
-Add a [database node](database.md) to store GPS points in InfluxDB or Victoria
-Metrics. All the numeric points listed above are stored normally.
+Add a [database node](database.md) to store GPS points in Victoria Metrics. All
+the numeric points listed above are stored normally.
 
 ### Plotting a Track on a Map
 
@@ -184,24 +184,8 @@ Grafana's Geomap panel needs latitude and longitude as two numeric fields on the
 same row. The GPS client stamps every point from one position with the same
 timestamp, which is what allows the two to be brought back together.
 
-With **InfluxDB**, a Flux `pivot()` puts them into one row directly:
-
-```flux
-from(bucket: "siot")
-  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
-  |> filter(fn: (r) =>
-    r._measurement == "points" and
-    r._field == "value" and
-    (r.type == "latitude" or r.type == "longitude"))
-  |> filter(fn: (r) => r["node.description"] == "My GPS")
-  |> pivot(rowKey: ["_time"], columnKey: ["type"], valueColumn: "_value")
-```
-
-Set the panel's Map Layer to Coordinates, and the latitude and longitude fields
-to the pivoted columns.
-
-With **Victoria Metrics**, add one query per field. Set each query's **Legend**
-to the field name, which is how the Geomap panel finds the coordinates later.
+Add one query per field. Set each query's **Legend** to the field name, which is
+how the Geomap panel finds the coordinates later.
 
 ![Grafana queries against Victoria Metrics](assets/gps-grafana-vm-queries.png)
 

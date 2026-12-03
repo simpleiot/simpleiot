@@ -516,10 +516,10 @@ answer.
 
 None of the clients on this page write to a time series database themselves.
 They create nodes and publish points, and a [Database node](database.md) writes
-those points to VictoriaMetrics or InfluxDB, where [Grafana](graphing.md) reads
-them. So the question of how a PLC tag or an MQTT topic ends up as a queryable
-series is really a question about what nodes and points the client creates, and
-the answer is the same whichever protocol brought the data in.
+those points to VictoriaMetrics, where [Grafana](graphing.md) reads them. So the
+question of how a PLC tag or an MQTT topic ends up as a queryable series is
+really a question about what nodes and points the client creates, and the answer
+is the same whichever protocol brought the data in.
 
 ### What a point becomes
 

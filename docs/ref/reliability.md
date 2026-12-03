@@ -52,8 +52,8 @@ tree above a group of devices so you don't have to write rules for every device.
 
 Database operations greatly affect system performance. When Points come into the
 system, we need to store this data in the primary and time series stores (ex
-InfluxDB). The time it takes to read and write data greatly impacts how much
-data we can handle.
+Victoria Metrics). The time it takes to read and write data greatly impacts how
+much data we can handle.
 
 ## IO failures
 
