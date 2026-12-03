@@ -18,16 +18,17 @@ _The simple way to build connected, complex edge systems._
 - A flexible UI to view configuration.
 - Beautiful dashboards that are easy to create with AI generated custom SVG
   widgets.
-- A rules engine that runs on any instance (cloud or edge) that can trigger
-  trigger on any data (config or telemetery).
-- Support for Modbus, 1-wire, Shelly IoT, Linux GPIO, MQTT, Linux IIO, GPS CAN,
+- A rules engine that runs on any instance (cloud or edge) that can trigger on
+  any data (config or telemetry).
+- Support for Modbus, 1-wire, Shelly IoT, Linux GPIO, MQTT, Linux IIO, GPS, CAN,
   and many other IO standards to come.
-- Integration with other services like Victoria Metrics and Twilio
+- Integration with other services like VictoriaMetrics and Twilio
 - A system that is easy to extend in
   [any language](https://docs.simpleiot.org/python/index.html) using NATS.
 
 See [vision](docs/ref/vision.md), [architecture](docs/ref/architecture.md), and
-[integration](docs/ref/integration.md) for addition discussion on these points.
+[integration](docs/ref/integration.md) for additional discussion on these
+points.
 
 See [detailed documentation](https://docs.simpleiot.org) for installation,
 usage, and development information.
