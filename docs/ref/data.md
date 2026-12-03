@@ -31,8 +31,9 @@ A `Point` can represent a sensor value, or a configuration parameter for the
 node. With sensor values and configuration represented as `Points`, it becomes
 easy to use both sensor data and configuration in rule or equations because the
 mechanism to use both is the same. Additionally, if all `Point` changes are
-recorded in a time series database (for instance InfluxDB), you automatically
-have a record of all configuration and sensor changes for a `node`.
+recorded in a time series database (for instance Victoria Metrics), you
+automatically have a record of all configuration and sensor changes for a
+`node`.
 
 Treating most data as `Points` also has another benefit in that we can easily
 simulate a device. Provide an UI or write a program to modify any point and we

@@ -33,9 +33,9 @@ changes to be made in multiple places. It also allows for the granular
 transmission and synchronization of data - we don't need to send the entire
 state/config anytime something changes.
 
-SIOT has the ability to log points to InfluxDB, so this mechanism can also be
-used to log messages, events, state changes, whatever - simply use an existing
-point type or define a new one, and send it upstream.
+SIOT has the ability to log points to Victoria Metrics, so this mechanism can
+also be used to log messages, events, state changes, whatever - simply use an
+existing point type or define a new one, and send it upstream.
 
 ## Data Synchronization
 
@@ -149,7 +149,7 @@ data (variable, remainder of packet), packed 32-bit floating point samples
 
 This data bypasses most of the processing in SIOT and is sent to a special
 [`phr` NATS subject](api.md). Clients that are interested in high-rate data
-(like the InfluxDB client) can listen to these subjects.
+(like the Database client) can listen to these subjects.
 
 #### File payload
 

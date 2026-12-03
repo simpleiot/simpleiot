@@ -3,25 +3,27 @@
 Simple IoT is designed to work with several other applications for storing time
 series data and viewing this data in graphs.
 
-## InfluxDB
+## Victoria Metrics
 
-[InfluxDB](https://www.influxdata.com/products/influxdb-overview/) is currently
-the recommended way to store historical data. This database is efficient and can
-run on embedded platforms like the Raspberry PI as well as desktop and server
-machines. To connect SIOT to InfluxDB, add a [database node](database.md) and
-fill in the parameters.
+[Victoria Metrics](https://victoriametrics.com/) is the recommended way to store
+historical data. This database is efficient and can run on embedded platforms
+like the Raspberry PI as well as desktop and server machines. To connect SIOT to
+Victoria Metrics, add a [database node](database.md) and fill in the parameters.
+
+Each point arrives in Victoria Metrics as the metric `points_value`, with the
+point `type` and `key` and the node tags as labels. See the
+[database page](database.md#victoria-metrics) for details.
 
 ## Grafana
 
 [Grafana](https://grafana.com/) is a very powerful graphing solution that works
-well with InfluxDB. Although InfluxDB has its own web interface and graphing
-capability, generally we find Grafana to be more full featured and easier to
-use.
+well with Victoria Metrics. Add a Prometheus or Victoria Metrics data source
+pointing at the Victoria Metrics server, and query with
+[MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/).
 
 ### Changing the Display name (labels) in Grafana
 
-Often with an Influx query, we'll get trace display names that look like the
-below:
+By default, Grafana names each trace with all of its labels:
 
 ![image-20240319110846431](assets/image-20240319110846431.png)
 
@@ -34,18 +36,17 @@ This can be tedious to set up and maintain.
 
 Often a better way is to
 [add tags](https://docs.simpleiot.org/docs/user/database.html#adding-custom-tags)
-to the nodes generating the data and then display the node tags in the display
-name by using the Influx `map` function.
+to the nodes generating the data and then display the node tags in the trace
+name. Select the signal generator values:
 
-```flux
-from(bucket: "siot")
-  |> range(start: v.timeRangeStart, stop:v.timeRangeStop)
-  |> filter(fn: (r) =>
-    r._measurement == "points" and
-    r._field == "value" and
-    r.type == "value")
-  |> filter(fn: (r) => r["node.type"] == "signalGenerator")
-  |> map(fn: (r) => ({_value:r._value, _time:r._time, _field:r["node.tag.machine"] + ":" + r["node.description"]}))
+```
+points_value{node.type="signalGenerator", type="value"}
+```
+
+and set the query's **Legend** to:
+
+```
+{{node.tag.machine}}:{{node.description}}
 ```
 
 In this case we are displaying the node machine tag and description. The result

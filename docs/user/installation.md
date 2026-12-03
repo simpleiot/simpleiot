@@ -137,12 +137,12 @@ siot.example.com {
 Devices and MQTT clients that connect to the NATS port (4222) or the MQTT port
 directly do not go through Caddy, so those listeners need a certificate of their
 own. Set `SIOT_NATS_TLS_DOMAIN` to the instance's name and Simple IoT obtains
-one from Let's Encrypt and renews it, keeping it under `SIOT_DATA/certs`. The
-CA validates the name by fetching a path under `/.well-known/acme-challenge/`,
+one from Let's Encrypt and renews it, keeping it under `SIOT_DATA/certs`. The CA
+validates the name by fetching a path under `/.well-known/acme-challenge/`,
 which Caddy proxies to Simple IoT like any other request, so the Caddyfile above
 needs no change. Caddy and Simple IoT each hold their own certificate for the
-name. See the [configuration page](configuration.md) for the settings,
-including a staging CA to try first, and the
+name. See the [configuration page](configuration.md) for the settings, including
+a staging CA to try first, and the
 [security reference](../ref/security.md#server) for what the challenge route
 exposes.
 
@@ -152,11 +152,11 @@ setting at Caddy's own store works, but Caddy's files are readable only by its
 user, so that needs Simple IoT to run as root or a copy step; the domain setting
 avoids that.
 
-There are Ansible recipes available to deploy Simple IoT, Caddy, InfluxDB, and
-Grafana that work on most Linux servers.
+There are Ansible recipes available to deploy Simple IoT, Caddy, and Grafana
+that work on most Linux servers.
 
 - [Simple IoT](https://github.com/simpleiot/ansible-role-simpleiot-bin)
-- [Caddy, InfluxDB, Grafana, etc.](https://github.com/cbrake?tab=repositories&q=ansible)
+- [Caddy, Grafana, etc.](https://github.com/cbrake?tab=repositories&q=ansible)
 
 ### [Video: Setting up a Simple IoT System in the cloud](https://youtu.be/pH8GPbjt-SI)
 

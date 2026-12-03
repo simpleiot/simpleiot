@@ -5,11 +5,10 @@ bounded history of points for each node. For long-term storage, dashboards, and
 ad-hoc queries, a Database client can forward points to an external time-series
 database.
 
-[VictoriaMetrics](https://victoriametrics.com/) is the primary time-series store
-for SIOT. The Database client speaks the InfluxDB v2 write API, which
-VictoriaMetrics
-[supports](https://docs.victoriametrics.com/#how-to-send-data-in-influxdb-v2-format),
-so InfluxDB 2.x can also be used.
+We recommend [VictoriaMetrics](https://victoriametrics.com/) as the time-series
+store for SIOT. InfluxDB 2.x is also supported. The Database client speaks the
+InfluxDB v2 write API, which VictoriaMetrics
+[supports](https://docs.victoriametrics.com/#how-to-send-data-in-influxdb-v2-format).
 
 ## Reliable delivery with durable consumers
 
@@ -96,11 +95,11 @@ not buffered at all.
 
 ## Choosing a database type
 
-Add a Database node and choose the database type: **InfluxDB 2.x** or **Victoria
-Metrics**. Both are written using the InfluxDB version 2 line protocol, so the
-connection settings are similar, but the two differ in what they store and in
-how you graph the result. Existing Database nodes have no database type set and
-continue to behave as InfluxDB.
+Add a Database node and choose the database type: **Victoria Metrics**
+(recommended) or **InfluxDB 2.x**. Both are written using the InfluxDB version 2
+line protocol, so the connection settings are similar, but the two differ in
+what they store and in how you graph the result. Existing Database nodes have no
+database type set and continue to behave as InfluxDB.
 
 A third option, [TimescaleDB](#timescaledb-planned), is described below as a
 planned addition. It is not implemented.
