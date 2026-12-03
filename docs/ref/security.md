@@ -70,11 +70,11 @@ more information, and the reverse proxy note in the
 [deployment checklist](#deployment-checklist).
 
 With `SIOT_NATS_TLS_DOMAIN` set, the HTTP port answers requests under
-`/.well-known/acme-challenge/` without authentication. The route serves only
-the token for a challenge Simple IoT has open, for the configured name, and
-404 otherwise, so it exposes nothing about the instance. The CA's account key
-and the certificate's private key are kept under `SIOT_DATA/certs`, readable by
-the service user only, like the rest of the data directory.
+`/.well-known/acme-challenge/` without authentication. The route serves only the
+token for a challenge Simple IoT has open, for the configured name, and 404
+otherwise, so it exposes nothing about the instance. The CA's account key and
+the certificate's private key are kept under `SIOT_DATA/certs`, readable by the
+service user only, like the rest of the data directory.
 
 ## Edge
 
@@ -322,9 +322,14 @@ store then decides what in that stream reaches the tree:
 
 - a point is merged when its node is `X` or under `X`;
 - an edge is merged when its parent is `X` or under `X`. A node of the
-  upstream's own tree, one reached from its root without passing through a
-  device, cannot be moved under `X` this way, and neither can an edge close a
-  loop.
+  upstream's own tree cannot be moved under `X` this way, and neither can an
+  edge close a loop. A node counts as the upstream's own when it is reached from
+  the upstream's root without passing through a device, and it or a node below
+  it has points stored in the upstream's own boundary. The second part lets a
+  device keep placing a node it created that the upstream has mirrored into one
+  of its groups, whose points all live in the device's stream, while a group of
+  the upstream's with no points of its own is still refused for the users below
+  it.
 
 A message that does not qualify is held and logged, and merged if a later edge
 places it inside the boundary, since a stream delivers messages in the order

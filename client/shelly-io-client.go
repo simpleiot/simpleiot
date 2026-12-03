@@ -63,25 +63,13 @@ func NewShellyIOClient(nc *nats.Conn, config ShellyIo) Client {
 func (sioc *ShellyIOClient) Run() error {
 	log.Println("Starting shelly IO client:", sioc.config.Description)
 
-	sioc.syncDeviceInfo()
-
-	pushed := sioc.config.Gen() >= ShellyGen2
-
-	sampleRate := shellyPollGen1
-	if pushed {
-		sampleRate = shellyPollGen2
-	}
-
 	syncConfigTicker := time.NewTicker(shellySyncConfig)
-	sampleTicker := time.NewTicker(sampleRate)
+	sampleTicker := time.NewTicker(shellyPollGen1)
 
-	if sioc.config.Offline && !pushed {
-		sampleTicker = time.NewTicker(shellyPollOffline)
-	}
-
-	if sioc.config.Disabled {
-		sampleTicker.Stop()
-	}
+	// How the device is read depends on its generation, which is only known
+	// once it answers at its address, so connect sets these.
+	var pushed bool
+	sampleRate := shellyPollGen1
 
 	// A Gen2 or later device pushes its status, so the connection carries both
 	// the data and whether the device is reachable.
@@ -106,8 +94,6 @@ func (sioc *ShellyIOClient) Run() error {
 		sioc.watcher.Start()
 		updates = sioc.watcher.updates
 	}
-
-	watch(!sioc.config.Disabled)
 
 	shellyError := func() {
 		sioc.errorCount++
@@ -154,12 +140,6 @@ func (sioc *ShellyIOClient) Run() error {
 		}
 	}
 
-	syncConfig()
-
-	// Learn what the device is made of. A device that is not answering yet is
-	// asked again on the next poll.
-	sioc.syncComps()
-
 	poll := func() {
 		points, err := sioc.config.GetStatus()
 		if err != nil {
@@ -172,9 +152,44 @@ func (sioc *ShellyIOClient) Run() error {
 		sioc.applySets()
 	}
 
-	if !pushed {
-		poll()
+	// connect learns what the device is and how to read it. It runs at start
+	// and again when the address changes, since a device discovery finds after
+	// the client started had no address to ask until then.
+	connect := func() {
+		// a watcher stays on the address it was started with
+		watch(false)
+
+		sioc.syncDeviceInfo()
+
+		pushed = sioc.config.Gen() >= ShellyGen2
+		sampleRate = shellyPollGen1
+		if pushed {
+			sampleRate = shellyPollGen2
+		}
+
+		sampleTicker.Stop()
+		switch {
+		case sioc.config.Disabled:
+		case sioc.config.Offline && !pushed:
+			sampleTicker = time.NewTicker(shellyPollOffline)
+		default:
+			sampleTicker = time.NewTicker(sampleRate)
+		}
+
+		watch(!sioc.config.Disabled)
+
+		syncConfig()
+
+		// Learn what the device is made of. A device that is not answering
+		// yet is asked again on the next poll.
+		sioc.syncComps()
+
+		if !pushed {
+			poll()
+		}
 	}
+
+	connect()
 
 done:
 	for {
@@ -184,6 +199,7 @@ done:
 			break done
 
 		case pts := <-sioc.newPoints:
+			ip := sioc.config.IP
 			err := data.MergePoints(pts.ID, pts.Points, &sioc.config)
 			if err != nil {
 				log.Println("error merging new points:", err)
@@ -206,6 +222,10 @@ done:
 					data.PointTypePositionSet:
 					set = true
 				}
+			}
+
+			if sioc.config.IP != ip {
+				connect()
 			}
 
 			// Act on a command as soon as it arrives rather than waiting for

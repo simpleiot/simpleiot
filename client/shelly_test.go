@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simpleiot/mdns"
 	"github.com/simpleiot/simpleiot/data"
 )
 
@@ -317,6 +318,31 @@ func TestShellyHost(t *testing.T) {
 			}
 			if got := shellyDeviceID(test.host); got != test.id {
 				t.Errorf("id: exp %v, got %v", test.id, got)
+			}
+		})
+	}
+}
+
+func TestShellyEntry(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry mdns.ServiceEntry
+		match bool
+	}{
+		{"default hostname", mdns.ServiceEntry{Host: "ShellyPlus2PM-C049EF8A1F54.local."}, true},
+		{"Gen1 hostname", mdns.ServiceEntry{Host: "shelly1pm-B91754.local."}, true},
+		{"named Gen2 device", mdns.ServiceEntry{
+			Host:       "Whole-house-fan.local.",
+			InfoFields: []string{"gen=2", "app=Plus2PM", "ver=1.7.5"},
+		}, true},
+		{"gen without app", mdns.ServiceEntry{Host: "nas.local.", InfoFields: []string{"gen=2"}}, false},
+		{"other device", mdns.ServiceEntry{Host: "printer.local.", InfoFields: []string{"path=/"}}, false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := shellyEntry(test.entry); got != test.match {
+				t.Errorf("exp %v, got %v", test.match, got)
 			}
 		})
 	}

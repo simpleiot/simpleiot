@@ -25,7 +25,6 @@
 	import { NodeType, PointType, PointValue } from "#lib/siot/schema.ts"
 	import type { Point } from "#lib/vendor/nautilus/mimic.ts"
 	import { store } from "#lib/siot/store.ts"
-	import { SvelteMap } from "svelte/reactivity"
 	import {
 		bindingPaths,
 		boundNodeIds,
@@ -33,6 +32,7 @@
 		widgetLayout,
 		type Layout,
 	} from "./bindings.ts"
+	import { BoundPaths } from "./boundPaths.svelte.ts"
 	import Dashboard from "./Dashboard.svelte"
 	import { nextRow } from "./gridMath.ts"
 	import { restack, topZ, widgetZ, type StackMove } from "./zorder.ts"
@@ -102,7 +102,7 @@
 		const path = resolve("/dash/[id]/[[widget]]", { id, widget: selected || undefined })
 		// the path is resolved; only the query is carried over
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${path}${page.url.search}`, { replaceState: true })
+		void goto(`${path}${page.url.search}`, { replace: true })
 	}
 
 	$effect(() => {
@@ -130,22 +130,14 @@
 	// via is the parent relative bindings start from: the one in the
 	// address, else the parent the dashboard was reached through
 	const via = $derived(page.url.searchParams.get("via") ?? dashboard?.parent ?? "")
-	const pathIds = new SvelteMap<string, string>()
+	const bound = new BoundPaths(store)
 	$effect(() => {
-		const from = via
-		const paths = new Set(children.flatMap((c) => bindingPaths(c)))
-		for (const p of paths) {
-			const k = `${from}|${p}`
-			if (pathIds.has(k)) {
-				continue
-			}
-			pathIds.set(k, "")
-			void store.resolvePath(from, p).then((nodeId) => {
-				pathIds.set(k, nodeId ?? "")
-			})
-		}
+		bound.update(
+			via,
+			children.flatMap((c) => bindingPaths(c))
+		)
 	})
-	const resolvePath = (p: string) => pathIds.get(`${via}|${p}`) || undefined
+	const resolvePath = (p: string) => bound.get(via, p)
 
 	// the nodes to keep live: the dashboard, its children, and what they
 	// bind to

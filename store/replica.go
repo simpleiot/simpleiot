@@ -299,6 +299,9 @@ func (db *DbJetStream) mergeReplicaMsg(subject string, payload []byte, origin st
 			db.holdReplica(wait, subject, payload, origin, live)
 			return false
 		}
+		if tok[1] == db.meta.RootID {
+			db.markLocalPoints(nodeID)
+		}
 		changed := false
 		for _, p := range pts {
 			if p.Type == "" {
@@ -377,14 +380,36 @@ func (db *DbJetStream) replicaWait(boundary, origin, nodeID, childID string) str
 	return ""
 }
 
-// ownedHere reports whether a node is part of this instance's own tree
-// rather than a device's: some chain of its edges, deleted or not, reaches
-// this instance's root without passing through a device boundary. A
-// device may place a node it created, or one another instance mirrored
-// into a device, but not one of these. The answer does not depend on
-// the order edges arrive in, so the start-up load and the live consumer
+// ownedHere reports whether placing a node in a device's boundary would
+// hand the device part of this instance's own tree: some chain of the
+// node's edges, deleted or not, reaches this instance's root without
+// passing through a device boundary, and the node or a node below it has
+// points stored in this instance's own boundary. A device may place a node
+// it created, or one another instance mirrored into a device, but not one
+// of these.
+//
+// Reaching the root alone is not enough. A node a device created and this
+// instance mirrored into one of its groups reaches the root through the
+// mirror, and this instance loads its own streams, mirror included, before
+// the device's, so the device's edge that places the node arrives to find
+// it apparently owned here and would be held for good. Its points, and
+// those of everything below it, live in the device's stream, which tells
+// the two apart. The points are looked for in the whole subtree because
+// placing a node places everything under it: an empty group of this
+// instance's holding its users must still be refused.
+//
+// localPoints comes only from this instance's own boundary, which a
+// device cannot write, and the answer does not depend on the order the
+// device's edges arrive in, so the start-up load and the live consumer
 // agree.
 func (db *DbJetStream) ownedHere(id string) bool {
+	return db.reachesRootHere(id) && db.subtreeHasLocalPoints(id)
+}
+
+// reachesRootHere reports whether some chain of a node's edges, deleted or
+// not, reaches this instance's root without passing through a device
+// boundary.
+func (db *DbJetStream) reachesRootHere(id string) bool {
 	self := db.meta.RootID
 	visited := map[string]bool{id: true}
 	frontier := []string{id}
@@ -410,6 +435,42 @@ func (db *DbJetStream) ownedHere(id string) bool {
 	}
 
 	return false
+}
+
+// subtreeHasLocalPoints reports whether a node, or any node below it over
+// edges deleted or not, has points in this instance's own boundary.
+func (db *DbJetStream) subtreeHasLocalPoints(id string) bool {
+	visited := map[string]bool{id: true}
+	frontier := []string{id}
+
+	for len(frontier) > 0 {
+		n := frontier[0]
+		frontier = frontier[1:]
+
+		db.pointMu.RLock()
+		local := db.localPoints[n]
+		db.pointMu.RUnlock()
+		if local {
+			return true
+		}
+
+		for _, e := range db.edgeCache.Children(n) {
+			if !visited[e.Down] {
+				visited[e.Down] = true
+				frontier = append(frontier, e.Down)
+			}
+		}
+	}
+
+	return false
+}
+
+// markLocalPoints records that a node has points in this instance's own
+// boundary.
+func (db *DbJetStream) markLocalPoints(id string) {
+	db.pointMu.Lock()
+	db.localPoints[id] = true
+	db.pointMu.Unlock()
 }
 
 // inBoundary reports whether a node is in a boundary: the boundary node

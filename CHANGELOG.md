@@ -11,14 +11,50 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.36.9] - 2026-12-01
+
 ### Fixed
 
+- **Device nodes shared into an upstream group survive a restart.** A device's
+  node that the upstream had mirrored into one of its own groups, along with
+  everything below it, no longer disappears from the upstream after the upstream
+  restarts.
+
+## [0.36.8] - 2026-12-01
+
+### Added
+
+- **Install Simple IoT as an app.** On a phone or computer, the browser now
+  offers to install the interface, which then opens in its own window with the
+  Simple IoT icon, like any other app. This needs the instance to be reached
+  over HTTPS.
+
+### Fixed
+
+- **A Shelly device that gets its address while running is fully set up.** A
+  device whose address was found after Simple IoT started now shows its model
+  and, for newer devices, receives live updates, without a restart.
+- **Dashboards pick up nodes added after they open.** A widget whose path names
+  a node that did not exist yet, such as one provisioned in the same change as
+  the widget, now fills in once the node arrives instead of staying faded until
+  the page is reloaded.
+
+## [0.36.7] - 2026-12-01
+
+### Fixed
+
+- **Shelly devices that have been given a name are found again.** A newer Shelly
+  with a name set announces itself under that name, and Simple IoT now
+  recognizes it and connects.
+- **Older Shelly devices pick up their address.** Gen1 devices such as the RGBW2
+  and 1PM, whose network name carries only part of the device ID, now connect
+  instead of staying without an address.
 - **Exports leave out whether a rule is active.** The active state of rules,
   conditions, and actions describes the instance it came from, so an export now
   matches wherever it is applied, and an action in an applied file runs as it
   would on a new instance.
 
-## [0.36.6] - 2026-11-30
+## [0.36.6] - 2026-12-01
 
 ### Fixed
 

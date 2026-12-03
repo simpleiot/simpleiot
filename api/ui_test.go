@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -84,4 +85,59 @@ func TestUIFallback(t *testing.T) {
 		}
 	}
 
+}
+
+// TestUIManifest checks the built UI can be installed as an app: the page
+// links its manifest, and the manifest and each icon it names are served as
+// files of the right type rather than as the app's fallback page.
+func TestUIManifest(t *testing.T) {
+	build, err := fs.Sub(ui.Content, "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newUIHandler(build, false)
+	get := func(p string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		return rec
+	}
+
+	if !strings.Contains(get("/").Body.String(), `<link rel="manifest" href="/manifest.json"`) {
+		t.Fatal("index.html does not link the manifest")
+	}
+
+	rec := get("/manifest.json")
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("manifest served as %q", ct)
+	}
+	var m struct {
+		Display string `json:"display"`
+		Icons   []struct {
+			Src   string `json:"src"`
+			Sizes string `json:"sizes"`
+			Type  string `json:"type"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Display != "standalone" {
+		t.Errorf("display is %q, want standalone", m.Display)
+	}
+
+	// Chrome installs an app only with 192 and 512 pixel icons
+	sizes := map[string]bool{}
+	for _, i := range m.Icons {
+		sizes[i.Sizes] = true
+		icon := get(i.Src)
+		if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != i.Type {
+			t.Errorf("%v: status %v, type %q, want %v", i.Src, icon.Code,
+				icon.Header().Get("Content-Type"), i.Type)
+		}
+	}
+	for _, s := range []string{"192x192", "512x512"} {
+		if !sizes[s] {
+			t.Errorf("no %v icon", s)
+		}
+	}
 }

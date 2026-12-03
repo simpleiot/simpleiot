@@ -77,12 +77,8 @@ func startTestServer(opts Options, clean bool) (*nats.Conn, data.NodeEdge, func(
 		opts.DataDir = filepath.Join(os.TempDir(), "siot-test-"+opts.ID)
 	}
 
-	cleanup := func() {
-		_ = os.RemoveAll(opts.DataDir)
-	}
-
 	if clean {
-		cleanup()
+		_ = os.RemoveAll(opts.DataDir)
 	}
 
 	if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
@@ -115,11 +111,18 @@ func startTestServer(opts Options, clean bool) (*nats.Conn, data.NodeEdge, func(
 		<-stopped
 	}
 
+	// fail stops the server before returning, so a caller that exits on the
+	// error leaves nothing running
+	fail := func(format string, args ...any) (*nats.Conn, data.NodeEdge, func(), error) {
+		stop()
+		return nil, data.NodeEdge{}, nil, fmt.Errorf(format, args...)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*5)
 	err = s.WaitStart(ctx)
 	cancel()
 	if err != nil {
-		return nil, data.NodeEdge{}, stop, fmt.Errorf("error waiting for test server to start: %v", err)
+		return fail("error waiting for test server to start: %v", err)
 	}
 
 	// Retry getting root nodes — store subscriptions may take a moment
@@ -134,11 +137,11 @@ func startTestServer(opts Options, clean bool) (*nats.Conn, data.NodeEdge, func(
 	}
 
 	if err != nil {
-		return nil, data.NodeEdge{}, stop, fmt.Errorf("get root nodes error: %v", err)
+		return fail("get root nodes error: %v", err)
 	}
 
 	if len(nodes) < 1 {
-		return nil, data.NodeEdge{}, stop, fmt.Errorf("did not get a root node")
+		return fail("did not get a root node")
 	}
 
 	return nc, nodes[0], stop, nil

@@ -583,7 +583,8 @@ func TestDeviceStreamConfig(t *testing.T) {
 
 // TestDeviceReplicaBoundary has a credentialed device write into its own
 // stream the way the second audit did: points for the upstream root, a
-// user under the root, and an upstream group adopted into its subtree.
+// user under the root, and an upstream group adopted into its subtree,
+// including one with no points of its own that holds an upstream user.
 // None of it reaches the upstream tree, before or after a restart, while
 // a node of its own does, even with its points sent before its edge.
 func TestDeviceReplicaBoundary(t *testing.T) {
@@ -597,6 +598,17 @@ func TestDeviceReplicaBoundary(t *testing.T) {
 
 	group := client.Group{ID: "grp-b", Parent: rootU.ID, Description: "upstream group"}
 	if err := client.SendNodeType(ncU, group, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// a group with no points, whose only content of this instance's is
+	// the user below it
+	if err := client.SendNode(ncU, data.NodeEdge{ID: "grp-empty", Type: data.NodeTypeGroup,
+		Parent: rootU.ID}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendNodeType(ncU, client.User{ID: "user-e", Parent: "grp-empty",
+		Email: "e@example.com", Pass: "secret"}, "test"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -648,6 +660,8 @@ func TestDeviceReplicaBoundary(t *testing.T) {
 	publish(dev+".ep.grp-b", nodeType(data.NodeTypeGroup))
 	publish("grp-b.p.description.0",
 		data.Points{data.NewPointString(data.PointTypeDescription, "", "taken")})
+	publish(dev+".ep.grp-empty", nodeType(data.NodeTypeGroup))
+	publish("user-e.p.pass.0", data.Points{data.NewPointString(data.PointTypePass, "", "pw")})
 
 	// inside it, points first
 	publish("dev-var.p.description.0",
@@ -689,6 +703,19 @@ func TestDeviceReplicaBoundary(t *testing.T) {
 				t.Error("device wrote an upstream group")
 			}
 		}
+
+		empty, err := client.GetNodes(ncU, "all", "grp-empty", "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range empty {
+			if g.Parent != rootU.ID {
+				t.Errorf("device adopted an upstream group with no points under %v", g.Parent)
+			}
+		}
+		if nodes, _ := client.UserCheck(ncU, "e@example.com", "pw"); len(nodes) > 0 {
+			t.Error("device set the password of a user in an upstream group")
+		}
 	}
 
 	check(ncU)
@@ -705,4 +732,108 @@ func TestDeviceReplicaBoundary(t *testing.T) {
 	stopped = false
 
 	check(ncU)
+}
+
+// TestDeviceNodeMirroredUpstreamSurvivesRestart has a device create a
+// group with a node in it, and the upstream mirror that group into one of
+// its own groups, as a family group shares a house's controls. After the
+// upstream restarts, it loads its own stream, mirror edge included, before
+// the device's; the device's edge that places the group has to be merged
+// all the same, or the group and everything in it vanish from the
+// upstream until the mirror is removed.
+func TestDeviceNodeMirroredUpstreamSurvivesRestart(t *testing.T) {
+	ncU, rootU, optsU, stopU := credUpstream(t)
+	stopped := false
+	defer func() {
+		if !stopped {
+			stopU()
+		}
+	}()
+
+	shared := client.Group{ID: "grp-shared", Parent: rootU.ID, Description: "family"}
+	if err := client.SendNodeType(ncU, shared, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	seed, pub, err := client.GenerateDeviceKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp, err := nkeys.FromSeed([]byte(seed))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const dev = "dev-m"
+	enrollDevice(t, ncU, rootU, dev, "cred-m", pub)
+
+	var nc *nats.Conn
+	waitFor(t, 10*time.Second, "credential not accepted", func() bool {
+		nc, err = nats.Connect(optsU.NatsServer, nats.Nkey(pub, kp.Sign),
+			nats.CustomInboxPrefix(client.InboxPrefix(pub)), nats.NoReconnect())
+		return err == nil
+	})
+	defer nc.Close()
+
+	jsD, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	publish := func(subject string, pts data.Points) {
+		t.Helper()
+		for i := range pts {
+			pts[i].Time = time.Now()
+		}
+		if _, err := jsD.Publish(ctx, "inst.dev-m.dev-m."+subject, pts.Encode()); err != nil {
+			t.Fatalf("publish %v: %v", subject, err)
+		}
+	}
+	nodeType := func(typ string) data.Points {
+		return data.Points{data.NewPointString(data.PointTypeNodeType, "", typ)}
+	}
+
+	publish(dev+".ep.house", nodeType(data.NodeTypeGroup))
+	publish("house.p.description.0",
+		data.Points{data.NewPointString(data.PointTypeDescription, "", "house")})
+	publish("house.ep.fan", nodeType(data.NodeTypeVariable))
+	publish("fan.p.description.0",
+		data.Points{data.NewPointString(data.PointTypeDescription, "", "fan on")})
+
+	waitFor(t, 10*time.Second, "device group did not arrive", func() bool {
+		nodes, err := client.GetNodes(ncU, "house", "fan", "", false)
+		return err == nil && len(nodes) == 1
+	})
+
+	if err := client.MirrorNode(ncU, "house", dev, shared.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "mirror not made", func() bool {
+		nodes, err := client.GetNodes(ncU, shared.ID, "house", "", false)
+		return err == nil && len(nodes) == 1
+	})
+
+	nc.Close()
+	stopU()
+	stopped = true
+
+	ncU, _, stopU, err = server.TestServerOptsKeepStore(optsU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped = false
+
+	waitFor(t, 10*time.Second, "device group not under the device after restart", func() bool {
+		nodes, err := client.GetNodes(ncU, dev, "house", "", false)
+		return err == nil && len(nodes) == 1
+	})
+	waitFor(t, 10*time.Second, "device node in the mirrored group lost after restart", func() bool {
+		nodes, err := client.GetNodes(ncU, "house", "fan", "", false)
+		return err == nil && len(nodes) == 1 && nodes[0].Desc() == "fan on"
+	})
+	nodes, err := client.GetNodes(ncU, shared.ID, "house", "", false)
+	if err != nil || len(nodes) != 1 {
+		t.Errorf("mirror lost after restart: %v %+v", err, nodes)
+	}
 }

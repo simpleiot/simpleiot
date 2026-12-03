@@ -120,8 +120,13 @@ export class TreeStore {
 	// liveWants is what each watcher on the page asked for, by key; the
 	// nodes kept live are the union
 	#liveWants = new Map<string, { ids: string[]; edges: string[] }>()
-	// paths caches relative bindings resolved from a parent
-	#paths = new Map<string, string | undefined>()
+	// paths caches relative bindings resolved from a parent. A path that
+	// does not resolve is not cached: stuck records the node where it
+	// stopped, by the anchor it was reached through, and an edge changing
+	// below one of those bumps pathsVersion so pages try again.
+	#paths = new Map<string, string>()
+	#stuck = new Map<string, string>()
+	pathsVersion = $state(0)
 	// onLiveEdge runs when an edge below a node in liveEdges changes
 	onLiveEdge: ((parentId: string) => void) | null = null
 
@@ -196,6 +201,7 @@ export class TreeStore {
 		this.#liveEdges = new Set()
 		this.#liveWants = new Map()
 		this.#paths = new Map()
+		this.#stuck = new Map()
 		this.edit = null
 		this.op = { kind: "none" }
 		this.clipboard = null
@@ -248,6 +254,9 @@ export class TreeStore {
 				subjects.add(`up.${anchor}.*.${id}.*.*`)
 			}
 		}
+		for (const [id, anchor] of this.#stuck) {
+			subjects.add(`up.${anchor}.*.${id}.*.*`)
+		}
 		const sorted = [...subjects].sort()
 		if (sorted.join("\n") !== this.#watching.join("\n")) {
 			this.#watching = sorted
@@ -263,6 +272,8 @@ export class TreeStore {
 		this.#watching = []
 		this.#resolved = new Map()
 		this.#paths = new Map()
+		this.#stuck = new Map()
+		this.pathsVersion++
 		// live nodes are fetched afresh, as the tree is
 		this.#liveAnchors = new Map()
 		void this.#reconcileLive()
@@ -549,12 +560,16 @@ export class TreeStore {
 	}
 
 	// resolvePath follows a relative binding, "type/description" segments,
-	// down from a node, and returns the node it reaches. Results are kept
-	// until the next connect.
+	// down from a node, and returns the node it reaches. A node found is
+	// kept until the next connect. A path that stops short is tried again
+	// on the next call, and the node it stopped at is watched, so that a
+	// child added there, such as a mirror made in the same change as the
+	// widget that binds to it, bumps pathsVersion.
 	async resolvePath(from: string, path: string): Promise<string | undefined> {
 		const cacheKey = `${from}|${path}`
-		if (this.#paths.has(cacheKey)) {
-			return this.#paths.get(cacheKey)
+		const cached = this.#paths.get(cacheKey)
+		if (cached !== undefined) {
+			return cached
 		}
 		const segments = splitPath(path)
 		const c = this.#conn
@@ -562,19 +577,27 @@ export class TreeStore {
 			return undefined
 		}
 		const where = await this.#locate(from)
-		let cur = where?.node.id
+		if (!where) {
+			return undefined
+		}
+		let cur: string | undefined = where.node.id
 		for (const seg of segments) {
-			if (!cur || !where) {
-				break
-			}
+			const parent: string = cur
 			try {
-				const kids = await c.getNodes(where.anchor, cur, "all", 0)
+				const kids = await c.getNodes(where.anchor, parent, "all", 0)
 				cur = pickChild(
 					kids.filter((k) => !isTombstone(k)),
 					seg
 				)?.id
 			} catch {
 				cur = undefined
+			}
+			if (cur === undefined) {
+				if (!this.#stuck.has(parent)) {
+					this.#stuck.set(parent, where.anchor)
+					this.#updateWatch()
+				}
+				return undefined
 			}
 		}
 		this.#paths.set(cacheKey, cur)
@@ -616,9 +639,13 @@ export class TreeStore {
 		// screen: fetch it, with its children if the parent is open
 		let f = this.forest
 		const fetches: Promise<void>[] = []
+		let retry = false
 		for (const i of items) {
 			if (this.#liveEdges.has(i.parentId)) {
 				this.onLiveEdge?.(i.parentId)
+			}
+			if (this.#stuck.delete(i.parentId)) {
+				retry = true
 			}
 			const [next, missing] = tree.applyEdgePoints(i.nodeId, i.parentId, i.points, f)
 			f = next
@@ -628,7 +655,12 @@ export class TreeStore {
 				}
 			}
 		}
+		// setForest drops the watch on stuck nodes that changed; a path
+		// that still stops there watches it again when it is retried
 		this.#setForest(f)
+		if (retry) {
+			this.pathsVersion++
+		}
 		void Promise.all(fetches)
 	}
 

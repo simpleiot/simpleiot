@@ -230,7 +230,8 @@ type and description. A dashboard with relative bindings placed under several
 devices, by mirroring it, shows each device's own nodes. In a widget's settings,
 after picking a node that sits below the dashboard's parent, press **make
 relative to** that parent; **absolute** goes back to the node ID. A path that
-reaches nothing draws the widget dead.
+reaches nothing draws the widget dead, and fills in by itself once the node it
+names is added or mirrored there.
 
 Which parent the paths start from comes with the address, as `?via=<node ID>`.
 The tree's **open** link and the dashboard list fill it in with the place the

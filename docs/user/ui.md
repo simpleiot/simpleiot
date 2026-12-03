@@ -15,6 +15,15 @@ The interface has two views, and the header switches between them:
 Signing in lands on the user's home dashboard when one is set, on the dashboard
 list when any dashboard is visible to the user, and on the node tree otherwise.
 
+## Installing on a phone or computer
+
+The interface can be installed as an app, with its own icon and window. In
+Chrome on Android, open the instance and choose **Install app** from the menu;
+on a desktop, use the install button in the address bar. In Safari on an iPhone,
+choose **Share**, then **Add to Home Screen**. A browser offers to install only
+over HTTPS, so an instance reached at a plain `http://` address other than
+`localhost` gets a shortcut that opens in the browser instead.
+
 ## Basic Navigation
 
 Opening **Nodes** presents a tree of nodes.
