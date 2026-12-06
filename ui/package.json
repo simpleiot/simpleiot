@@ -33,7 +33,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/node": "^26.6.5",
 		"codemirror": "^6.0.2",
-		"dompurify": "^3.4.17",
+		"dompurify": "^3.5.0",
 		"eslint": "^10.16.0",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.23.1",
