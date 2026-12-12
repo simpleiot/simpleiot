@@ -304,3 +304,41 @@ func TestResponseReaderTimeout(t *testing.T) {
 		t.Error("got     : ", data)
 	}
 }
+
+type errSource struct {
+	sent    bool
+	release chan struct{}
+}
+
+func (s *errSource) Read(p []byte) (int, error) {
+	if !s.sent {
+		s.sent = true
+		return copy(p, "ab"), io.ErrUnexpectedEOF
+	}
+	<-s.release
+	return 0, io.EOF
+}
+
+func TestResponseReaderNonEOFError(t *testing.T) {
+	cases := []struct {
+		name string
+		call func(*Reader) (int, error)
+	}{
+		{"Read", func(r *Reader) (int, error) { return r.Read(make([]byte, 16)) }},
+		{"Flush", (*Reader).Flush},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &errSource{release: make(chan struct{})}
+			reader := NewReader(source, 200*time.Millisecond, 50*time.Millisecond)
+			t.Cleanup(func() {
+				close(reader.stopChan)
+				close(source.release)
+			})
+			n, err := tc.call(reader)
+			if n != 2 || err != io.ErrUnexpectedEOF {
+				t.Fatalf("got (%d, %v), want (2, %v)", n, err, io.ErrUnexpectedEOF)
+			}
+		})
+	}
+}
