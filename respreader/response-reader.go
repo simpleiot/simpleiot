@@ -3,6 +3,7 @@ package respreader
 import (
 	"errors"
 	"io"
+	"os"
 	"time"
 )
 
@@ -142,7 +143,12 @@ type Reader struct {
 	chunkTimeout time.Duration
 	size         int
 	stopChan     chan bool
-	dataChan     <-chan []byte
+	dataChan     <-chan readResult
+}
+
+type readResult struct {
+	data []byte
+	err  error
 }
 
 // NewReader creates a new response reader.
@@ -179,15 +185,16 @@ func (r *Reader) Read(buffer []byte) (int, error) {
 
 	for {
 		select {
-		case newData, ok := <-r.dataChan:
-			// copy data from chan buffer to Read() buf
-			for i := 0; count < len(buffer) && i < len(newData); i++ {
-				buffer[count] = newData[i]
-				count++
-			}
-
+		case res, ok := <-r.dataChan:
 			if !ok {
 				return count, io.EOF
+			}
+
+			// copy data from chan buffer to Read() buf
+			count += copy(buffer[count:], res.data)
+
+			if res.err != nil {
+				return count, res.err
 			}
 
 			timeout.Reset(r.chunkTimeout)
@@ -210,10 +217,14 @@ func (r *Reader) Flush() (int, error) {
 
 	for {
 		select {
-		case newData, ok := <-r.dataChan:
-			count += len(newData)
+		case res, ok := <-r.dataChan:
 			if !ok {
 				return count, io.EOF
+			}
+
+			count += len(res.data)
+			if res.err != nil {
+				return count, res.err
 			}
 
 			timeout.Reset(r.chunkTimeout)
@@ -231,8 +242,8 @@ func (r *Reader) SetTimeout(timeout, chunkTimeout time.Duration) {
 }
 
 // readInput is started as a goroutine to read data from the underlying io.Reader
-func readInput(done <-chan bool, port io.Reader, size int) <-chan []byte {
-	retData := make(chan []byte)
+func readInput(done <-chan bool, port io.Reader, size int) <-chan readResult {
+	retData := make(chan readResult)
 	go func() {
 		defer close(retData)
 		for {
@@ -243,13 +254,43 @@ func readInput(done <-chan bool, port io.Reader, size int) <-chan []byte {
 			default:
 			}
 
-			length, _ := port.Read(tmp)
+			length, err := port.Read(tmp)
+			var data []byte
 			if length > 0 {
-				tmp = tmp[0:length]
-				retData <- tmp
+				data = tmp[:length]
+			}
+
+			switch {
+			case err == nil, errors.Is(err, io.EOF):
+				if len(data) > 0 && !sendResult(done, retData, readResult{data: data}) {
+					return
+				}
+			case errors.Is(err, os.ErrClosed):
+				if len(data) > 0 {
+					sendResult(done, retData, readResult{data: data})
+				}
+				return
+			default:
+				sendResult(done, retData, readResult{data: data, err: err})
+				return
 			}
 		}
 	}()
 
 	return retData
+}
+
+func sendResult(done <-chan bool, retData chan<- readResult, res readResult) bool {
+	select {
+	case <-done:
+		return false
+	default:
+	}
+
+	select {
+	case <-done:
+		return false
+	case retData <- res:
+		return true
+	}
 }

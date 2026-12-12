@@ -11,6 +11,11 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- Propagate non-EOF read errors with received data in respreader Read and Flush and stop the failing read loop.
+- Respect done cancellation when sending read results in respreader to prevent goroutine leaks on close.
+
 ## [0.36.9] - 2026-12-01
 
 ### Fixed
