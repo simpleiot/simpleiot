@@ -127,11 +127,64 @@ type Server struct {
 // NewServer creates a new server. It starts the embedded NATS server, which
 // loads the JetStream store, and waits for it to accept connections before
 // connecting the server side NATS client.
+func checkPortsAvailable(o Options) error {
+	check := func(name, addr string) error {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return fmt.Errorf("%s address %s is already in use (is another instance of siot already running?): %w", name, addr, err)
+		}
+		_ = ln.Close()
+		return nil
+	}
+
+	if !o.NatsDisableServer {
+		natsPort := o.NatsPort
+		if natsPort == 0 {
+			natsPort = server.DEFAULT_PORT
+		}
+		if natsPort > 0 {
+			if err := check("NATS", fmt.Sprintf(":%d", natsPort)); err != nil {
+				return err
+			}
+		}
+		if o.NatsMonitorPort > 0 {
+			if err := check("NATS monitoring", fmt.Sprintf("127.0.0.1:%d", o.NatsMonitorPort)); err != nil {
+				return err
+			}
+		}
+		if o.NatsWSPort > 0 {
+			if err := check("NATS WebSocket", fmt.Sprintf("127.0.0.1:%d", o.NatsWSPort)); err != nil {
+				return err
+			}
+		}
+		if o.NatsMQTTPort > 0 {
+			if err := check("NATS MQTT", fmt.Sprintf(":%d", o.NatsMQTTPort)); err != nil {
+				return err
+			}
+		}
+	}
+
+	if o.HTTPPort != "" && o.HTTPPort != "0" {
+		if err := check("HTTP", ":"+o.HTTPPort); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// NewServer creates a new server. It starts the embedded NATS server, which
+// loads the JetStream store, and waits for it to accept connections before
+// connecting the server side NATS client.
 func NewServer(o Options) (*Server, *nats.Conn, error) {
 	if o.ID != "" {
 		if err := data.ValidID(o.ID); err != nil {
 			return nil, nil, fmt.Errorf("instance ID: %w", err)
 		}
+	}
+
+	if err := checkPortsAvailable(o); err != nil {
+		return nil, nil, err
 	}
 
 	chNatsClientClosed := make(chan struct{})
