@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sync recovers on its own after a brief network outage.** Changes made on the
+  upstream, such as dashboard clicks, could stop reaching an edge that still
+  showed as online until it was restarted.
+  ([#920](https://github.com/simpleiot/simpleiot/issues/920))
+
 ## [0.36.9] - 2026-12-01
 
 ### Fixed
