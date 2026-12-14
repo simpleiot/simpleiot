@@ -34,7 +34,7 @@ require (
 	github.com/warthog618/go-gpiocdev v0.10.0
 	go.bug.st/serial v1.8.0
 	go.einride.tech/can v0.17.0
-	golang.org/x/crypto v0.58.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/lint v0.0.0-20241112194109-818c5a804067
 	google.golang.org/protobuf v1.36.12
 )
@@ -84,12 +84,12 @@ require (
 	github.com/ttacon/libphonenumber v1.2.1 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	golang.org/x/net v0.61.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.52.0 // indirect
 )
 
-go 1.27.4
+go 1.27.5

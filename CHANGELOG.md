@@ -17,6 +17,8 @@ For more details or to discuss releases, please visit the
   upstream, such as dashboard clicks, could stop reaching an edge that still
   showed as online until it was restarted.
   ([#920](https://github.com/simpleiot/simpleiot/issues/920))
+- **Built with Go 1.27.5 for the latest HTTP, JSON, and multipart security
+  fixes.** Also updates `golang.org/x/net` to v0.64.0.
 
 ## [0.36.9] - 2026-12-01
 
