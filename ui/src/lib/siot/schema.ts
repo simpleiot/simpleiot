@@ -200,6 +200,7 @@ export const PointType = {
 	Sparkplug: "sparkplug",
 	Speed: "speed",
 	Start: "start",
+	StoreHealth: "storeHealth",
 	StoreMetrics: "storeMetrics",
 	StoreMetricsPeriod: "storeMetricsPeriod",
 	Switch: "switch",

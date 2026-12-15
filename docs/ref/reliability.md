@@ -13,6 +13,32 @@ synchronization design already protect, what running against an external or
 hosted NATS cluster would take, and what happens to points published while the
 application is stopped.
 
+## Store health
+
+All data goes through the JetStream store, so a store that cannot write is a
+silent failure: the web UI loads and current values may look right, while new
+values, history, and sync stop. The server checks the store every 30 seconds:
+
+- The embedded NATS server accepts connections, JetStream is enabled, and every
+  stream on disk was recovered. JetStream turns itself off after a permission
+  error while writing.
+- The store's last write succeeded. A full disk leaves JetStream enabled while
+  every write to the affected stream fails, so the store tracks its own failed
+  writes. After a failure it writes a small probe message to the same stream on
+  each check, and reports healthy again once the probe succeeds. A healthy store
+  is not probed, so the check adds no writes.
+
+The result is the `storeHealth` point on the root device node: `ok`, or the
+error. The point is written when the state changes, and the web UI shows it as
+**Store** on the instance. It replicates upstream like any other point, but only
+while the store can still write it, so it reports a partial failure or a
+recovery. A store that cannot write at all is reported in the log.
+
+When three checks in a row fail, about a minute, the process logs the error and
+exits with a non-zero status, so the service manager restarts it. A restart
+clears errors such as a disk that was remounted. A full disk fails again at
+start-up until space is freed, and each attempt is in the system log.
+
 ## Point Metrics
 
 The fundamental operation of SimpleIoT is that it process `points`, which are

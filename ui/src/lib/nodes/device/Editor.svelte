@@ -44,6 +44,10 @@
 	const versionOS = $derived(version(PointType.VersionOS, "OS"))
 	const versionApp = $derived(version(PointType.VersionApp, "App"))
 
+	// the server writes storeHealth on its own root when the store's state
+	// changes; it replicates upstream when the store can still write it
+	const storeHealth = $derived(get(props.node.points, PointType.StoreHealth)?.text ?? "")
+
 	const storeMetrics = $derived(getBool(props.node.points, PointType.StoreMetrics))
 
 	// metricNats* points left over from before store metrics were optional
@@ -81,6 +85,9 @@
 	{/snippet}
 	{#if status !== ""}
 		<Value label="Status">{status}</Value>
+	{/if}
+	{#if storeHealth !== ""}
+		<Value label="Store">{storeHealth}</Value>
 	{/if}
 	{#if shown.length > 0}
 		<PointTable rows={shown.map(renderPoint2)} label="Point" collapsible />

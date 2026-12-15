@@ -11,6 +11,16 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Added
+
+- **An instance notices when its store stops saving data, and restarts.** Every
+  30 seconds the server checks that the store still accepts writes, including
+  after a full disk, and records the result in a `storeHealth` point that the
+  web UI shows on the instance. If writes keep failing for about a minute, the
+  process exits with an error so its service manager restarts it. Run SIOT under
+  a supervisor that restarts it; the packaged systemd unit does. See
+  [store health](docs/ref/reliability.md#store-health).
+
 ### Changed
 
 - **Points can hold more than 64 KB, such as a large SVG drawing.** A point's

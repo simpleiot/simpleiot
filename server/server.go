@@ -491,6 +491,50 @@ func (s *Server) Run() error {
 	})
 
 	// ====================================
+	// Store health
+	// ====================================
+
+	cancelHealth := make(chan struct{})
+	storeWg.Add(1)
+	g.Add(func() error {
+		defer storeWg.Done()
+		err := siotStore.WaitStart(siotWaitCtx)
+		if err != nil {
+			logLS("LS: Exited: store health timeout waiting for store")
+			return err
+		}
+
+		rootNode, err := client.GetRootNode(s.nc)
+		if err != nil {
+			logLS("LS: Exited: store health")
+			return fmt.Errorf("error getting root node for store health: %w", err)
+		}
+
+		h := &healthMonitor{
+			period:    healthPeriodDefault,
+			failLimit: healthFailLimit,
+			checks:    []func() error{siotStore.WriteHealth},
+			report: func(state string) error {
+				return client.SendNodePoint(s.nc, rootNode.ID,
+					data.NewPointString(data.PointTypeStoreHealth, "", state), true)
+			},
+		}
+		if p, ok := rootNode.Points.Find(data.PointTypeStoreHealth, ""); ok {
+			h.last = p.Txt()
+		}
+		if s.natsServer != nil {
+			h.checks = append([]func() error{natsHealth(s.natsServer)}, h.checks...)
+		}
+
+		err = h.run(cancelHealth)
+		logLS("LS: Exited: store health")
+		return err
+	}, func(_ error) {
+		close(cancelHealth)
+		logLS("LS: Shutdown: store health")
+	})
+
+	// ====================================
 	// Build in clients manager
 	// ====================================
 

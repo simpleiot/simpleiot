@@ -108,6 +108,9 @@ type DbJetStream struct {
 	heldMu    sync.Mutex
 	held      map[string]map[string]heldReplica
 	heldCount int
+
+	// health tracks failed writes; see WriteHealth
+	health writeHealth
 }
 
 // streamName returns the stream name for a (boundary, origin) pair.
@@ -524,7 +527,7 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 		encoded := pts.Encode()
 		for _, b := range targets {
 			subject := nodePointSubject(b, origin, id, pIn.Type, pIn.Key)
-			_, err = db.js.Publish(ctx, subject, encoded)
+			err = db.publish(ctx, subject, encoded)
 			if err != nil {
 				return fmt.Errorf("error publishing point to %v: %v", subject, err)
 			}
@@ -708,7 +711,7 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	encoded := writePoints.Encode()
 	for _, b := range targets {
 		subject := edgePointSubject(b, origin, parentID, nodeID)
-		_, err = db.js.Publish(ctx, subject, encoded)
+		err = db.publish(ctx, subject, encoded)
 		if err != nil {
 			return fmt.Errorf("error publishing edge points to %v: %v", subject, err)
 		}
@@ -826,7 +829,7 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 			for _, p := range pts {
 				subject := nodePointSubject(b, origin, nodeID, p.Type, p.Key)
 				one := data.Points{p}
-				_, err := db.js.Publish(ctx, subject, one.Encode())
+				err := db.publish(ctx, subject, one.Encode())
 				if err != nil {
 					return fmt.Errorf("error republishing %v: %v", subject, err)
 				}
@@ -836,7 +839,7 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 			// or not
 			for _, e := range children {
 				subject := edgePointSubject(b, origin, nodeID, e.Down)
-				_, err := db.js.Publish(ctx, subject, e.Points.Encode())
+				err := db.publish(ctx, subject, e.Points.Encode())
 				if err != nil {
 					return fmt.Errorf("error republishing %v: %v", subject, err)
 				}

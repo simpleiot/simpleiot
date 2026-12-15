@@ -52,6 +52,10 @@ const (
 	// PointTypeStoreMetricsPeriod is how often, in seconds, the store
 	// reports its metrics.
 	PointTypeStoreMetricsPeriod = "storeMetricsPeriod"
+	// PointTypeStoreHealth on an instance's root node is "ok" while the
+	// store accepts writes, or the error that stopped it. It is written when
+	// the state changes.
+	PointTypeStoreHealth = "storeHealth"
 
 	PointTypeReadOnly   = "readOnly"
 	PointTypeURI        = "uri"
