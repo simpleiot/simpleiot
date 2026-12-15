@@ -23,6 +23,12 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **Rules play audio with mpv, in any common format, and can repeat a sound.** A
+  play audio action now needs [mpv](https://mpv.io/) installed rather than
+  `alsa-utils`, and plays MP3 and OGG as well as WAV. Channel `1` or `2` plays
+  the sound on the left or right speakers only, and a new repeat setting loops
+  it until the rule changes state. Channel now accepts only `0` (all), `1`, or
+  `2`. See [play audio](docs/user/rules.md#play-audio).
 - **Points can hold more than 64 KB, such as a large SVG drawing.** A point's
   text or data can now be up to 1 MB, the largest message SIOT sends, and the
   web UI and the Go and Python clients report a clear error past that. A node's

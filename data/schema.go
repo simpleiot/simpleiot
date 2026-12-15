@@ -227,6 +227,7 @@ const (
 	PointValuePlayAudio = "playAudio"
 
 	PointTypeRepeatInterval = "repeatInterval"
+	PointTypeLoop           = "loop"
 
 	// Notifications and messages travel as points carrying a JSON payload
 	// (see data/notification.go and data/message.go). A notification says

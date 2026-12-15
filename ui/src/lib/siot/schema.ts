@@ -121,6 +121,7 @@ export const PointType = {
 	LineOffset: "lineOffset",
 	Log: "log",
 	LogConsole: "logConsole",
+	Loop: "loop",
 	Longitude: "longitude",
 	MaxIncrement: "maxIncrement",
 	MaxMessageLength: "maxMessageLength",
