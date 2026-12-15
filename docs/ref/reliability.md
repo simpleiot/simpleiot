@@ -39,6 +39,9 @@ exits with a non-zero status, so the service manager restarts it. A restart
 clears errors such as a disk that was remounted. A full disk fails again at
 start-up until space is freed, and each attempt is in the system log.
 
+To see a disk filling up before it stops the store, add a metrics node of type
+`natsServer`; see [NATS server metrics](../user/metrics.md#nats-server-metrics).
+
 ## Point Metrics
 
 The fundamental operation of SimpleIoT is that it process `points`, which are

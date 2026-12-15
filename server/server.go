@@ -535,6 +535,27 @@ func (s *Server) Run() error {
 	})
 
 	// ====================================
+	// NATS server statistics
+	// ====================================
+
+	if s.natsServer != nil {
+		statsSub, err := serveNatsStats(s.nc, s.natsServer)
+		if err != nil {
+			return fmt.Errorf("error serving NATS statistics: %w", err)
+		}
+		cancelStats := make(chan struct{})
+		g.Add(func() error {
+			<-cancelStats
+			logLS("LS: Exited: NATS statistics")
+			return nil
+		}, func(_ error) {
+			_ = statsSub.Unsubscribe()
+			close(cancelStats)
+			logLS("LS: Shutdown: NATS statistics")
+		})
+	}
+
+	// ====================================
 	// Build in clients manager
 	// ====================================
 

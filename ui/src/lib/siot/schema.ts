@@ -267,6 +267,7 @@ export const PointValue = {
 	ModbusDiscreteInput: "modbusDiscreteInput",
 	ModbusHoldingRegister: "modbusHoldingRegister",
 	ModbusInputRegister: "modbusInputRegister",
+	NatsServer: "natsServer",
 	NotEqual: "!=",
 	Notify: "notify",
 	Ntfy: "ntfy",

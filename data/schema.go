@@ -455,6 +455,9 @@ const (
 	PointValueAllProcesses = "allProcesses"
 	PointValueSystem       = "system"
 	PointValuePrometheus   = "prometheus"
+	// PointValueNatsServer selects the embedded NATS server's own
+	// statistics: store use, connections, and traffic.
+	PointValueNatsServer = "natsServer"
 
 	// PointTypeCounterDelta enables publishing a per-period delta alongside
 	// the raw value of each counter a Prometheus endpoint reports. A counter
@@ -498,6 +501,20 @@ const (
 	// highest state a cooling device supports, which gives the scale the
 	// current state is measured against
 	PointTypeMetricSysCoolingStateMax = "metricSysCoolingStateMax"
+
+	// NATS server metrics, from the embedded server's Varz and Jsz. The
+	// counters are totals since the server started.
+	PointTypeMetricNatsServerStoreBytes       = "metricNatsServerStoreBytes"
+	PointTypeMetricNatsServerStoreMax         = "metricNatsServerStoreMax"
+	PointTypeMetricNatsServerAPIErrors        = "metricNatsServerAPIErrors"
+	PointTypeMetricNatsServerSlowConsumers    = "metricNatsServerSlowConsumers"
+	PointTypeMetricNatsServerConnections      = "metricNatsServerConnections"
+	PointTypeMetricNatsServerStaleConnections = "metricNatsServerStaleConnections"
+	// messages and bytes, keyed by PointKeyIn and PointKeyOut
+	PointTypeMetricNatsServerMsgs  = "metricNatsServerMsgs"
+	PointTypeMetricNatsServerBytes = "metricNatsServerBytes"
+	PointKeyIn                     = "in"
+	PointKeyOut                    = "out"
 
 	// App Metrics
 	PointTypeMetricAppAlloc        = "metricAppAlloc"

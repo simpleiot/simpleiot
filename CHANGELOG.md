@@ -20,6 +20,11 @@ For more details or to discuss releases, please visit the
   process exits with an error so its service manager restarts it. Run SIOT under
   a supervisor that restarts it; the packaged systemd unit does. See
   [store health](docs/ref/reliability.md#store-health).
+- **Metrics can track the embedded NATS server.** A metrics node of type
+  `natsServer` records store use against its limit, JetStream API errors, slow
+  and stale connections, and message traffic, so a disk filling up shows before
+  it stops the store. See
+  [NATS server metrics](docs/user/metrics.md#nats-server-metrics).
 
 ### Changed
 

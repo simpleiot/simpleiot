@@ -63,9 +63,9 @@ process exit status.
    (systemd or similar) restarts it and the restart appears in the system log.
 3. The instance node carries a health point that the UI shows and sync
    replicates whenever the store can still write it.
-4. An optional `nats` metrics type records store use against its limit, API
-   errors, slow consumers, connections, and traffic, so a disk filling up shows
-   before it causes a failure.
+4. An optional `natsServer` metrics type records store use against its limit,
+   API errors, slow consumers, connections, and traffic, so a disk filling up
+   shows before it causes a failure.
 5. Docs, changelog, and `siot_test` green at every phase.
 
 ## Design Decisions
@@ -117,26 +117,28 @@ notification, and the code treats a failed write as expected.
 The metrics client cannot reach the server object, and adding that would break
 the rule that clients talk only over NATS. The server answers a request subject,
 `server.natsStats`, with a small encoded set of values from `Varz()` and
-`Jsz()`. A metrics node of type `nats` requests it each period and publishes
-points. Without an embedded server, nothing answers the request, and the node
-gets an error point saying so, in the same way the Prometheus type reports a
-failed scrape.
+`Jsz()`. A metrics node of type `natsServer` requests it each period and
+publishes points. Without an embedded server, nothing answers the request, and
+the node gets an error point saying so, in the same way the Prometheus type
+reports a failed scrape.
 
-Values, all on the metrics node:
+Values, all on the metrics node, with the metrics type `natsServer`. The
+`metricNatsServer` prefix keeps them apart from the store's `metricNats*`
+metrics on the root node:
 
-| Point type             | Source                                 | Kind       |
-| ---------------------- | -------------------------------------- | ---------- |
-| `metricNatsStoreBytes` | `Jsz` `JetStreamStats.Store`           | gauge      |
-| `metricNatsStoreMax`   | `Jsz` `Config.MaxStore`                | gauge      |
-| `metricNatsAPIErrors`  | `Jsz` `API.Errors`                     | cumulative |
-| `metricNatsSlowCons`   | `Varz` `SlowConsumers`                 | cumulative |
-| `metricNatsConns`      | `Varz` `Connections`                   | gauge      |
-| `metricNatsMsgs`       | `Varz` `InMsgs`/`OutMsgs` (key in/out) | cumulative |
-| `metricNatsBytes`      | `Varz` `InBytes`/`OutBytes` (key)      | cumulative |
-| `metricNatsStaleConns` | `Varz` `StaleConnections`              | cumulative |
+| Point type                         | Source                                   | Kind       |
+| ---------------------------------- | ---------------------------------------- | ---------- |
+| `metricNatsServerStoreBytes`       | `Jsz` `JetStreamStats.Store`             | gauge      |
+| `metricNatsServerStoreMax`         | `Jsz` `Config.MaxStore`                  | gauge      |
+| `metricNatsServerAPIErrors`        | `Jsz` `API.Errors`                       | cumulative |
+| `metricNatsServerSlowConsumers`    | `Varz` `SlowConsumers`                   | cumulative |
+| `metricNatsServerConnections`      | `Varz` `Connections`                     | gauge      |
+| `metricNatsServerStaleConnections` | `Varz` `StaleConnections`                | cumulative |
+| `metricNatsServerMsgs`             | `Varz` `InMsgs`/`OutMsgs` (key in/out)   | cumulative |
+| `metricNatsServerBytes`            | `Varz` `InBytes`/`OutBytes` (key in/out) | cumulative |
 
 Cumulative values are published raw, as the system type does for network bytes.
-Names are placeholders until Phase 2 checks them against `data/schema.go`.
+The server replies with the points encoded, and an error in a reply header.
 
 ## Changes to note in the changelog
 
@@ -145,7 +147,7 @@ Names are placeholders until Phase 2 checks them against `data/schema.go`.
   packaged systemd units (`install/siot.service`, `contrib/siot.service`)
   already do.
 - New `storeHealth` point on the instance node.
-- New `nats` metrics type.
+- New `natsServer` metrics type.
 
 ## Phases
 
@@ -166,13 +168,13 @@ Names are placeholders until Phase 2 checks them against `data/schema.go`.
   `DisableJetStream()` reports unhealthy, and the loop returns an error after
   three checks (period shortened in the test).
 
-### Phase 2: NATS metrics type
+### Phase 2: NATS metrics type (complete)
 
 - Server answers `server.natsStats` from `Varz()` and `Jsz()`.
-- Metrics client type `nats` requests it each period and publishes the points
-  above, or sets an error point when no server answers.
-- Point types in `data/schema.go` and `schema.ts`. Add the `nats` option to
-  `ui/src/lib/nodes/metrics/Editor.svelte`.
+- Metrics client type `natsServer` requests it each period and publishes the
+  points above, or sets an error point when no server answers.
+- Point types in `data/schema.go` and `schema.ts`. Add the `natsServer` option
+  to `ui/src/lib/nodes/metrics/Editor.svelte`.
 - Confirm that user and device permissions do not grant `server.natsStats`.
 - Docs: a "NATS Server Metrics" section in `docs/user/metrics.md`.
 - Tests: a test server returns plausible values, and a client without a server
