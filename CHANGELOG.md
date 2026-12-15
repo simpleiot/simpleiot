@@ -13,13 +13,12 @@ For more details or to discuss releases, please visit the
 
 ### Added
 
-- **An instance notices when its store stops saving data, and restarts.** Every
-  30 seconds the server checks that the store still accepts writes, including
-  after a full disk, and records the result in a `storeHealth` point that the
-  web UI shows on the instance. If writes keep failing for about a minute, the
-  process exits with an error so its service manager restarts it. Run SIOT under
-  a supervisor that restarts it; the packaged systemd unit does. See
-  [store health](docs/ref/reliability.md#store-health).
+- **An instance notices when its store stops saving data, and restarts.** The
+  server checks every 30 seconds that the store accepts writes, catching a full
+  disk or a store at its size limit, and shows the result as **Store** on the
+  instance. After about a minute of failures the process exits with an error, so
+  run SIOT under a service manager that restarts it, as the packaged systemd
+  unit does. See [store health](docs/ref/reliability.md#store-health).
 - **Metrics can track the embedded NATS server.** A metrics node of type
   `natsServer` records store use against its limit, JetStream API errors, slow
   and stale connections, and message traffic, so a disk filling up shows before
