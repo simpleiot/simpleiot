@@ -12,9 +12,9 @@ import (
 )
 
 // writeHealth records the most recent failed JetStream write and clears it
-// on the next successful one. A standalone NATS server keeps JetStream
-// enabled when a stream cannot write (a full disk, for example), so the
-// writes themselves are where that failure shows.
+// on the next successful one. A store that has reached its JetStream storage
+// limit refuses writes while the server's health check still reports ok, so
+// the writes themselves are where that failure shows.
 type writeHealth struct {
 	mu    sync.Mutex
 	err   error

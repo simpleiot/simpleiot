@@ -2,8 +2,13 @@ package store
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/simpleiot/simpleiot/data"
 )
@@ -92,5 +97,56 @@ func TestWriteHealth(t *testing.T) {
 	if p, ok := db2.cachedNodePoints(rootID).Find(data.PointTypeDescription, ""); ok &&
 		p.Txt() == "full" {
 		t.Fatal("refused write was stored")
+	}
+}
+
+// TestWriteHealthStoreLimit fills a store to its JetStream storage limit.
+// The server refuses further writes but its health check still reports ok,
+// which is the case the store's own write tracking covers.
+func TestWriteHealthStoreLimit(t *testing.T) {
+	dir := t.TempDir()
+
+	ns, err := server.NewServer(&server.Options{
+		Port:              -1,
+		JetStream:         true,
+		JetStreamMaxStore: 256 * 1024,
+		StoreDir:          dir,
+		NoSigs:            true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns.Start()
+	defer ns.Shutdown()
+	if !ns.ReadyForConnections(5 * time.Second) {
+		t.Fatal("NATS server did not start")
+	}
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+
+	db, err := NewJetStreamDb(nc, "", JsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootID := db.rootNodeID()
+
+	text := strings.Repeat("x", 4096)
+	var werr error
+	for i := 0; i < 1000 && werr == nil; i++ {
+		werr = db.nodePoints(rootID, data.Points{
+			data.NewPointString("fill", strconv.Itoa(i), text)})
+	}
+	if werr == nil {
+		t.Fatal("store never reached its limit")
+	}
+
+	if st := ns.Healthz(nil); st.Status != "ok" {
+		t.Fatalf("expected the server to report ok at its limit, got %+v", st)
+	}
+	if err := db.writeHealth(); err == nil {
+		t.Fatal("store at its limit reported healthy")
 	}
 }

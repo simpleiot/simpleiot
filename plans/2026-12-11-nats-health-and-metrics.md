@@ -34,20 +34,19 @@ What exists today that the plan builds on:
 Out of scope: an HTTP health route for load balancers, exposing the monitor
 port, and clustered JetStream checks.
 
-## Finding: healthz misses a full disk
+## Finding: healthz alone misses a store at its limit
 
-In nats-server v2.15.2, a standalone server handles the two common store
-failures differently:
+This section was corrected after a full-disk test on a 16 MB tmpfs. The first
+draft read only part of `healthz()` and concluded that it misses a full disk. It
+does not: on a single server it checks each stream's write error, and it
+reported `JetStream stream ... write error: no space left on device` within one
+check of the disk filling.
 
-- **A permission error while writing** turns JetStream off
-  (`handleWritePermissionError`). `Healthz()` reports it.
-- **A full disk** puts that stream's file store into a sticky write-error state
-  (`fileStore.setWriteErr`). Every later write to the stream fails, but
-  JetStream stays enabled, so `Healthz()` still reports ok. Only clustered mode
-  turns JetStream off when out of space (`handleOutOfSpace`).
-
-A full disk is the more likely failure on an edge device, so `Healthz()` cannot
-be the only check. The store's own write errors have to be tracked as well.
+What `Healthz()` does miss is a store at its JetStream storage limit. With no
+limit configured, the limit is 75% of the disk space free at start-up
+(`diskAvailable`). At that limit, writes are refused with an insufficient
+resources error, which is not a stream write error, so `Healthz()` reports ok
+(`TestWriteHealthStoreLimit`). The store's own write tracking covers that case.
 
 A second constraint follows: when the store cannot write, a health point cannot
 be recorded either, locally or upstream, since both go through the store. A
@@ -58,7 +57,8 @@ process exit status.
 ## Goals
 
 1. An instance detects, within about a minute, that its store has stopped
-   accepting writes, whether JetStream turned off or a stream hit a write error.
+   accepting writes, whether JetStream turned off, a stream hit a write error,
+   or the store reached its storage limit.
 2. A failure that persists leads the process to exit non-zero, so the supervisor
    (systemd or similar) restarts it and the restart appears in the system log.
 3. The instance node carries a health point that the UI shows and sync
@@ -183,10 +183,13 @@ The server replies with the points encoded, and an error in a reply header.
 ## Testing Strategy
 
 - Unit tests per phase as listed above, under `go test -race ./...`.
-- Manual check of the full-disk case: run a scratch instance with its data on a
-  small tmpfs (for example 16 MB), fill the disk, and confirm the write error is
-  logged, the process exits after about a minute, and a restart fails again at
-  store start. Use ports other than the dev instance's 8118/4222/9222.
+- Manual check of the full-disk case, done on 2026-12-15 with a 16 MB tmpfs in
+  an unprivileged mount namespace (`unshare -rm`) and a 1 s system metrics node
+  to keep writes going. Healthz reported the stream write error 17 s after the
+  disk filled, the process exited 60 s later with status 1, and a restart with
+  the disk still full failed at store start with status 1. The first run took 2
+  min 17 s to exit, because the failed `storeHealth` report, with its 20 s ack
+  timeout, was retried on every check; a failed report is no longer retried.
 - `siot_test` at the end of each phase.
 
 ## Open Questions

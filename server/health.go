@@ -29,7 +29,8 @@ type healthMonitor struct {
 	failLimit int
 	checks    []func() error
 	// report records a change of state. It goes through the store, so it
-	// may fail when the store is the problem; that is logged and ignored.
+	// may fail, after a timeout, when the store is the problem. That is
+	// logged and not retried, so it does not delay the next check.
 	report func(state string) error
 	// last is the state already reported, so an unchanged state is not
 	// written again
@@ -45,19 +46,13 @@ func (h *healthMonitor) check() error {
 	return nil
 }
 
-// run checks once at once, then every period, until stop is closed.
+// run checks at once, then every period, until stop is closed.
 func (h *healthMonitor) run(stop <-chan struct{}) error {
 	fails := 0
-	t := time.NewTimer(0)
+	t := time.NewTicker(h.period)
 	defer t.Stop()
 
 	for {
-		select {
-		case <-stop:
-			return nil
-		case <-t.C:
-		}
-
 		err := h.check()
 		state := healthOK
 		if err != nil {
@@ -67,32 +62,35 @@ func (h *healthMonitor) run(stop <-chan struct{}) error {
 			fails = 0
 		}
 
-		if state != h.last {
-			if err != nil {
-				log.Println("Store health:", state)
-			} else if h.last != "" {
-				log.Println("Store health: recovered")
-			}
-			if rerr := h.report(state); rerr != nil {
-				log.Println("Store health: could not record state:", rerr)
-			} else {
-				h.last = state
-			}
-		}
-
 		if err != nil && fails >= h.failLimit {
 			return fmt.Errorf("store unhealthy for %v checks: %w", fails, err)
 		}
 
-		t.Reset(h.period)
+		if state != h.last {
+			if err != nil {
+				log.Println("Store health:", state)
+			} else if h.last != "" {
+				log.Println("Store health: ok")
+			}
+			if rerr := h.report(state); rerr != nil {
+				log.Println("Store health: could not record state:", rerr)
+			}
+			h.last = state
+		}
+
+		select {
+		case <-stop:
+			return nil
+		case <-t.C:
+		}
 	}
 }
 
 // natsHealth checks the embedded NATS server: it accepts connections,
-// JetStream is enabled, and every stream on disk was recovered. JetStream
-// turns itself off after a permission error while writing, which this
-// catches. A full disk does not turn it off on a single server, so
-// Store.WriteHealth covers that.
+// JetStream is enabled, and every stream was recovered and has no write
+// error. A full disk leaves a write error on the stream, and a permission
+// error turns JetStream off; both show here. A write refused because the
+// store reached its storage limit does not, so Store.WriteHealth covers it.
 func natsHealth(s *server.Server) func() error {
 	return func() error {
 		st := s.Healthz(&server.HealthzOptions{})

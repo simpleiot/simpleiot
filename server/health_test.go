@@ -128,3 +128,26 @@ func TestNatsHealthJetStreamDisabled(t *testing.T) {
 		t.Fatal("server with JetStream off reported healthy")
 	}
 }
+
+// When the store cannot record the state, the report fails after a timeout.
+// It is not retried on every check, so it does not delay the exit.
+func TestHealthMonitorReportFailureNotRetried(t *testing.T) {
+	fail := errors.New("disk full")
+	var reports int
+	h := &healthMonitor{
+		period:    time.Millisecond,
+		failLimit: 3,
+		checks:    []func() error{func() error { return fail }},
+		report: func(string) error {
+			reports++
+			return errors.New("timeout")
+		},
+	}
+
+	if err := h.run(make(chan struct{})); !errors.Is(err, fail) {
+		t.Fatal("run returned", err)
+	}
+	if reports != 1 {
+		t.Fatalf("report called %v times, want 1", reports)
+	}
+}
