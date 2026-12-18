@@ -347,3 +347,56 @@ func TestPumpSnapshotRefused(t *testing.T) {
 		return streamMsgs(t, dst, pumpTestName) == 50
 	})
 }
+
+// TestPumpStoppedReported checks that a pump whose iterator fails while its
+// context is live reports it, and that a pump shut down with Stop does not.
+func TestPumpStoppedReported(t *testing.T) {
+	slowPump(t, 0)
+	ctx := context.Background()
+
+	src := newPumpSource(t)
+	_, dst := newPumpServer(t, nil)
+	pumpPublish(t, src, pumpTestRPM, "rpm-1")
+
+	pctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	p, err := runPump(pctx, src, dst, "test", "b", "o", "up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+
+	pumpWait(t, "first message", func() bool {
+		return streamMsgs(t, dst, pumpTestName) == 1
+	})
+
+	// deleting the durable consumer ends the iterator on the server's side
+	s, err := src.Stream(ctx, pumpTestName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteConsumer(ctx, "sync-up"); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-p.Stopped():
+		if err == nil {
+			t.Error("pump reported a nil error")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("pump did not report that it stopped")
+	}
+
+	// a pump shut down on purpose reports nothing
+	p2, err := runPump(pctx, src, dst, "test", "b", "o", "up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2.Stop()
+	select {
+	case err := <-p2.Stopped():
+		t.Errorf("stopped pump reported %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+}

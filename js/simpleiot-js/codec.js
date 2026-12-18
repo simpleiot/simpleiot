@@ -1,6 +1,7 @@
 // The binary encoding of points and node replies, mirroring data/point.go
 // and data/node.go in the Go code. Integers are little endian, strings and
-// byte fields carry a two-byte length, time is int64 nanoseconds since the
+// byte fields carry a two-byte length (0xffff and then a four-byte length
+// for a field of 0xffff bytes or more), time is int64 nanoseconds since the
 // epoch, and a node reply starts with a version byte and an error string.
 //
 // Points are returned in the shape the web UI reads:
@@ -27,6 +28,10 @@ export const DataType = {
 const nodeFrameVersion = 1
 const maxPointsPerMessage = 10000
 const maxNodesPerFrame = 10000
+// the largest NATS message SIOT sends, data.MaxMessageSize
+export const maxMessageSize = 1024 * 1024
+// the two-byte length that marks a long field, data.longField
+const longField = 0xffff
 
 class Writer {
 	constructor() {
@@ -62,10 +67,12 @@ class Writer {
 	}
 
 	bytes(b) {
-		if (b.length > 0xffff) {
-			throw new Error(`field of ${b.length} bytes is too long to encode`)
+		if (b.length < longField) {
+			this.u16(b.length)
+		} else {
+			this.u16(longField)
+			this.u32(b.length)
 		}
-		this.u16(b.length)
 		this.push(b)
 	}
 
@@ -133,7 +140,15 @@ class Reader {
 	}
 
 	bytes() {
-		const n = this.u16()
+		let n = this.u16()
+		if (n === longField) {
+			n = this.u32()
+			if (n > maxMessageSize) {
+				throw new Error(
+					`decode: field length ${n} is larger than the ${maxMessageSize} byte message limit`
+				)
+			}
+		}
 		this.need(n, "bytes")
 		const b = this.data.subarray(this.off, this.off + n)
 		this.off += n
@@ -315,9 +330,15 @@ function decodePointsFrom(r) {
 }
 
 // encodePoints returns the wire encoding of an array of points.
+// It throws when the encoding is larger than maxMessageSize.
 export function encodePoints(points) {
 	const w = new Writer()
 	encodePointsTo(w, points)
+	if (w.length > maxMessageSize) {
+		throw new Error(
+			`points encode to ${w.length} bytes, larger than the ${maxMessageSize} byte message limit`
+		)
+	}
 	return w.result()
 }
 

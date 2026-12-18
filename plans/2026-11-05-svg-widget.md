@@ -281,10 +281,10 @@ dashboard can take an upload too.
     draws each device's own drawing.
   - **An Overview** of the two as nested dashboards. A comment at the top of the
     file lists the features and where each one is.
-- [x] `ui/e2e/svg.spec.ts`: a browser test that uploads a lamp drawing to a
-      file node, binds it on a dashboard through the editor, checks the lamp's
-      state attribute follows its variable, and clicks the lamp to flip it.
-      Ports are covered by the unit tests and checked by hand on the demo.
+- [x] `ui/e2e/svg.spec.ts`: a browser test that uploads a lamp drawing to a file
+      node, binds it on a dashboard through the editor, checks the lamp's state
+      attribute follows its variable, and clicks the lamp to flip it. Ports are
+      covered by the unit tests and checked by hand on the demo.
 - [x] `docs/user/dashboards.md`: a **Custom drawings** section with the
       attribute table, the sanitizing note, and a paragraph on the demo file;
       `docs/user/file.md` points at it; `docs/ref/frontend.md` names the

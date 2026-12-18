@@ -60,7 +60,7 @@ type MetricsClient struct {
 
 	// the error last published on the node, so an unchanged error is not
 	// resent every period
-	promError string
+	lastError string
 }
 
 // NewMetricsClient ...
@@ -129,6 +129,8 @@ done:
 				m.allProcPeriodic()
 			case data.PointValuePrometheus:
 				m.promPeriodic()
+			case data.PointValueNatsServer:
+				m.natsPeriodic()
 			default:
 				log.Println("Metrics: Must select metric type")
 			}

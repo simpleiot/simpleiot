@@ -3,13 +3,10 @@ package client
 import (
 	"fmt"
 	"log"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/go-audio/wav"
 	"github.com/nats-io/nats.go"
 	"github.com/simpleiot/simpleiot/data"
 )
@@ -140,10 +137,13 @@ type Action struct {
 	// RepeatInterval is used with notify actions, in minutes. It is both a
 	// rate limit and, for an active action, a reminder interval.
 	RepeatInterval float64 `point:"repeatInterval"`
-	// the following are used for audio playback
+	// the following are used for audio playback. Channel 0 plays all
+	// channels, 1 the left, and 2 the right. A looping sound plays until
+	// the rule changes state.
 	Channel  int    `point:"channel"`
 	Device   string `point:"device"`
 	FilePath string `point:"filePath"`
+	Loop     bool   `point:"loop"`
 }
 
 func (a Action) String() string {
@@ -193,10 +193,13 @@ type ActionInactive struct {
 	// action does not repeat -- a resolved rule is the normal state, so a
 	// reminder about it would never stop.
 	RepeatInterval float64 `point:"repeatInterval"`
-	// the following are used for audio playback
+	// the following are used for audio playback. Channel 0 plays all
+	// channels, 1 the left, and 2 the right. A looping sound plays until
+	// the rule changes state.
 	Channel  int    `point:"channel"`
 	Device   string `point:"device"`
 	FilePath string `point:"filePath"`
+	Loop     bool   `point:"loop"`
 }
 
 // RuleClient is a SIOT client used to run rules
@@ -208,6 +211,11 @@ type RuleClient struct {
 	newEdgePoints chan NewPoints
 	newRulePoints chan NewPoints
 	upSub         *nats.Subscription
+
+	// audio plays the files of play audio actions, and audioDone reports
+	// a sound that failed after it started
+	audio     *audioPlayer
+	audioDone chan audioResult
 
 	// actionState is the rule state the actions were last run for. Actions
 	// run only when the rule changes state, so a configuration edit on an
@@ -244,14 +252,17 @@ type RuleClient struct {
 
 // NewRuleClient constructor ...
 func NewRuleClient(nc *nats.Conn, config Rule) Client {
-	return &RuleClient{
+	rc := &RuleClient{
 		nc:            nc,
 		config:        config,
 		stop:          make(chan struct{}),
 		newPoints:     make(chan NewPoints),
 		newEdgePoints: make(chan NewPoints),
 		newRulePoints: make(chan NewPoints),
+		audioDone:     make(chan audioResult),
 	}
+	rc.audio = newAudioPlayer(rc.audioDone, rc.stop)
+	return rc
 }
 
 // Run runs the main logic for this client and blocks until stopped
@@ -489,8 +500,14 @@ done:
 				Time: time.Now(),
 				Type: data.PointTypeTrigger,
 			}})
+
+		case r := <-rc.audioDone:
+			rc.audioError(r)
 		}
 	}
+
+	// a looping sound would otherwise outlive the rule
+	rc.audio.stopAll()
 
 	return rc.upSub.Unsubscribe()
 }
@@ -1115,6 +1132,20 @@ func (rc *RuleClient) actionError(actions []Action, i int, err error) {
 	rc.processError(errS)
 }
 
+// audioError records an error from a sound that failed after it started
+// on the action that played it
+func (rc *RuleClient) audioError(r audioResult) {
+	for _, actions := range [][]Action{rc.config.Actions, rc.config.ActionsInactive} {
+		for i := range actions {
+			if actions[i].ID == r.id {
+				rc.actionError(actions, i, r.err)
+				return
+			}
+		}
+	}
+	log.Println("Rule audio error:", r.err)
+}
+
 // ruleRunActions runs rule actions
 func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string, onlyNew bool) error {
 	for i, a := range actions {
@@ -1170,41 +1201,9 @@ func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string, onl
 				processError(err)
 			}
 		case data.PointValuePlayAudio:
-			if err := safePath(a.FilePath); err != nil {
-				processError(fmt.Errorf("invalid wave file path: %w", err))
-				break
+			if err := rc.audio.play(a.ID, a.Device, a.Channel, a.FilePath, a.Loop); err != nil {
+				processError(err)
 			}
-
-			f, err := os.Open(a.FilePath)
-			if err != nil {
-				processError(fmt.Errorf("error opening wave file: %w", err))
-				break
-			}
-
-			d := wav.NewDecoder(f)
-			d.ReadInfo()
-
-			format := d.Format()
-
-			if err := f.Close(); err != nil {
-				log.Println("Rule action: error closing wave file:", err)
-			}
-
-			if format.SampleRate < 8000 {
-				processError(fmt.Errorf("invalid wave file sample rate: %v", format.SampleRate))
-				break
-			}
-
-			channelNum := strconv.Itoa(a.Channel)
-			sampleRate := strconv.Itoa(format.SampleRate)
-
-			go func() {
-				stderr, err := exec.Command("speaker-test", "-D"+a.Device, "-twav", "-w"+a.FilePath, "-c5", "-s"+channelNum, "-r"+sampleRate).CombinedOutput()
-				if err != nil {
-					log.Println("Play audio error:", err)
-					log.Printf("Audio stderr: %s\n", stderr)
-				}
-			}()
 		default:
 			processError(fmt.Errorf("unknown rule action: %v", a.Action))
 		}
@@ -1238,6 +1237,10 @@ func (rc *RuleClient) ruleRunActions(actions []Action, triggerNodeID string, onl
 
 func (rc *RuleClient) ruleInactiveActions(actions []Action) error {
 	for i, a := range actions {
+		if a.Action == data.PointValuePlayAudio {
+			rc.audio.stopLoop(a.ID)
+		}
+
 		if a.Disabled {
 			continue
 		}

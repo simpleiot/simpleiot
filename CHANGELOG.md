@@ -11,6 +11,46 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Added
+
+- **An instance notices when its store stops saving data, and restarts.** The
+  server checks every 30 seconds that the store accepts writes, catching a full
+  disk or a store at its size limit, and shows the result as **Store** on the
+  instance. After about a minute of failures the process exits with an error, so
+  run SIOT under a service manager that restarts it, as the packaged systemd
+  unit does. See [store health](docs/ref/reliability.md#store-health).
+- **Metrics can track the embedded NATS server.** A metrics node of type
+  `natsServer` records store use against its limit, JetStream API errors, slow
+  and stale connections, and message traffic, so a disk filling up shows before
+  it stops the store. See
+  [NATS server metrics](docs/user/metrics.md#nats-server-metrics).
+
+### Changed
+
+- **Rules play audio with mpv, in any common format, and can repeat a sound.** A
+  play audio action now needs [mpv](https://mpv.io/) installed rather than
+  `alsa-utils`, and plays MP3 and OGG as well as WAV. Channel `1` or `2` plays
+  the sound on the left or right speakers only, and a new repeat setting loops
+  it until the rule changes state. Channel now accepts only `0` (all), `1`, or
+  `2`. See [play audio](docs/user/rules.md#play-audio).
+- **Points can hold more than 64 KB, such as a large SVG drawing.** A point's
+  text or data can now be up to 1 MB, the largest message SIOT sends, and the
+  web UI and the Go and Python clients report a clear error past that. A node's
+  points together still have to fit in one 1 MB reply. Existing stores and
+  points read as before, but an instance on an older version cannot read a point
+  over 64 KB that a newer one sends it.
+
+### Fixed
+
+- **Go clients no longer send an unreadable point when its data is over 64 KB.**
+  Such a point is now sent intact.
+- **Sync recovers on its own after a brief network outage.** Changes made on the
+  upstream, such as dashboard clicks, could stop reaching an edge that still
+  showed as online until it was restarted.
+  ([#920](https://github.com/simpleiot/simpleiot/issues/920))
+- **Built with Go 1.27.5 for the latest HTTP, JSON, and multipart security
+  fixes.** Also updates `golang.org/x/net` to v0.64.0.
+
 ## [0.36.9] - 2026-12-01
 
 ### Fixed

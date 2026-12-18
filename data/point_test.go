@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -133,5 +134,45 @@ func TestPointIntRoundTrip(t *testing.T) {
 		if got != v {
 			t.Errorf("PutInt(%v) read back as %v", v, got)
 		}
+	}
+}
+
+func TestLongFieldRoundTrip(t *testing.T) {
+	for _, n := range []int{0, longField - 1, longField, 70000, MaxMessageSize - 100} {
+		p := NewPointString("svg", "0", strings.Repeat("a", n))
+		p.Time = time.Unix(0, 1)
+		p.Origin = strings.Repeat("o", n%7)
+		pts := Points{p}
+		got, err := DecodePoints(pts.Encode())
+		if err != nil {
+			t.Fatalf("%d bytes: %v", n, err)
+		}
+		if len(got) != 1 || got[0].Txt() != p.Txt() || got[0].Origin != p.Origin {
+			t.Fatalf("%d bytes: point did not round trip", n)
+		}
+	}
+}
+
+func TestLongFieldPrefix(t *testing.T) {
+	// a field under longField keeps the two-byte length, so existing data
+	// decodes unchanged; a longer one is marked with 0xffff and a uint32
+	short := &bytes.Buffer{}
+	encodeBytes(short, make([]byte, longField-1))
+	if !bytes.Equal(short.Bytes()[:2], []byte{0xfe, 0xff}) || short.Len() != 2+longField-1 {
+		t.Fatalf("short prefix % x", short.Bytes()[:2])
+	}
+	long := &bytes.Buffer{}
+	encodeBytes(long, make([]byte, 70000))
+	want := []byte{0xff, 0xff, 0x70, 0x11, 0x01, 0x00}
+	if !bytes.Equal(long.Bytes()[:6], want) || long.Len() != 6+70000 {
+		t.Fatalf("long prefix % x, want % x", long.Bytes()[:6], want)
+	}
+}
+
+func TestLongFieldOverLimit(t *testing.T) {
+	b := []byte{0xff, 0xff, 0, 0, 0, 0}
+	binary.LittleEndian.PutUint32(b[2:], MaxMessageSize+1)
+	if _, _, err := decodeBytes(b, 0); err == nil {
+		t.Fatal("decoded a field longer than the message limit")
 	}
 }

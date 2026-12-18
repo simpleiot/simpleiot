@@ -178,6 +178,25 @@ be stateful. If you don't need hysteresis or complex state, the rule "inactive
 action" can be used, which allows the rule to take action when it goes both
 active and inactive.
 
+### Play audio
+
+A play audio action plays a sound file with [mpv](https://mpv.io/), which must
+be installed on the instance running the rule. mpv plays any common format, such
+as WAV, MP3, or OGG.
+
+- **Device** is the ALSA device, such as `default`. Leave it empty to use mpv's
+  default output.
+- **Channel** is `0` to play the file as it is, `1` to play it on the left
+  channel only, or `2` for the right. The file is mixed down to mono first, so
+  one stereo output, such as a USB DAC, can drive two sets of speakers.
+- **Repeat** loops the sound until the rule changes state. A sound that does not
+  repeat plays to the end.
+
+To play on both channels of one device at the same time, use a device that
+mixes, such as `default` or a `dmix` device, rather than a raw `hw:` device,
+which only one sound can open at a time. An error from mpv, such as a device
+that cannot be opened, is shown on the action.
+
 ## Disable Rule/Condition/Action
 
 ![rule-disable](images/rule-disable.png)
@@ -277,9 +296,10 @@ dates or weekdays rather than both.
 optional `repeatInterval`, in minutes, which reminds while the rule stays active
 and rate limits the action in both directions. A `setValue` action names what to
 write with `nodeID`, `pointType`, and `pointKey`, and what to write with
-`valueType` and `value` or `valueText`. A `playAudio` action names the WAV file
-to play with `filePath` (an absolute path, or a file name with no directory),
-the ALSA device to play it on with `device`, and the channel with `channel`.
+`valueType` and `value` or `valueText`. A `playAudio` action names the file to
+play with `filePath` (an absolute path, or a file name with no directory), the
+ALSA device to play it on with `device`, the channel with `channel` (`0` all,
+`1` left, `2` right), and whether it repeats with `loop`.
 
 The rule's `active` state, its most recent notification, and any error are
 points the client maintains, so an export of a running rule carries them as

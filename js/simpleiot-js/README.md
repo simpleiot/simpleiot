@@ -93,3 +93,10 @@ node is `{ id, type, parent, points, edgePoints }`.
 
 `npm test` checks the codec against fixtures written by the Go tests in
 `data/point_fixture_test.go`, so the two encoders cannot drift.
+
+## Releasing
+
+To publish a release, set the version in `package.json` and push a
+`js-v<version>` tag. The `JavaScript release` workflow runs the lint and tests
+and stages the package on npm. A maintainer then approves the staged version on
+npmjs.com, with 2FA, to release it.

@@ -127,7 +127,7 @@ var promClient = &http.Client{Transport: outboundTransport()}
 // promPeriodic scrapes the configured endpoint and publishes what it carried
 func (m *MetricsClient) promPeriodic() {
 	if m.config.URI == "" {
-		m.promSetError("no URI configured")
+		m.setError("no URI configured")
 		return
 	}
 
@@ -138,7 +138,7 @@ func (m *MetricsClient) promPeriodic() {
 		// delta after a recovery covers the whole gap rather than
 		// reporting a false reset.
 		log.Printf("Metrics: error scraping %v: %v", m.config.URI, err)
-		m.promSetError(err.Error())
+		m.setError(err.Error())
 
 		return
 	}
@@ -153,7 +153,7 @@ func (m *MetricsClient) promPeriodic() {
 		log.Println("Metrics: error sending points:", err)
 	}
 
-	m.promSetError(errMsg)
+	m.setError(errMsg)
 }
 
 // promScrape fetches the endpoint and parses what it served
@@ -382,15 +382,15 @@ func (s sample) counterID() string {
 	return s.name + "\x00" + s.key
 }
 
-// promSetError publishes an error point when the message has changed, so a
+// setError publishes an error point when the message has changed, so a
 // persistent failure is not resent every period. An empty message clears a
 // previously published error.
-func (m *MetricsClient) promSetError(msg string) {
-	if msg == m.promError {
+func (m *MetricsClient) setError(msg string) {
+	if msg == m.lastError {
 		return
 	}
 
-	m.promError = msg
+	m.lastError = msg
 
 	err := SendNodePoint(m.nc, m.config.ID,
 		data.NewPointString(data.PointTypeError, "", msg), false)
