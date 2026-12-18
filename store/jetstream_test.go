@@ -1214,6 +1214,86 @@ func TestDbJetStreamEdgeOlderTimestamp(t *testing.T) {
 	}
 }
 
+// TestDbJetStreamEdgeRewriteKeepsOnePointPerType verifies that writing the
+// same unkeyed edge points again replaces the stored points, rather than
+// adding to them, and that an edge already holding repeats is collapsed by
+// the next write.
+func TestDbJetStreamEdgeRewriteKeepsOnePointPerType(t *testing.T) {
+	db, cleanup := newTestJsDb(t)
+	defer cleanup()
+
+	rootID := db.rootNodeID()
+	groupID := uuid.New().String()
+	mkTestNode(t, db, rootID, groupID, data.NodeTypeGroup, "group")
+
+	ctx := context.Background()
+	filter := fmt.Sprintf("inst.*.*.%v.ep.%v", rootID, groupID)
+	stored := func() (data.Points, string) {
+		t.Helper()
+		s, err := db.js.Stream(ctx, fmt.Sprintf("inst_%v_%v", rootID, rootID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := s.GetLastMsgForSubject(ctx, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pts, err := data.DecodePoints(msg.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pts, msg.Subject
+	}
+
+	// the points a provisioning pass sends each time it applies a file
+	write := func() {
+		t.Helper()
+		err := db.edgePoints(groupID, rootID, data.Points{
+			data.NewPointFloat(data.PointTypeTombstone, "", 0),
+			data.NewPointString(data.PointTypeNodeType, "", data.NodeTypeGroup),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for range 5 {
+		write()
+	}
+
+	pts, subject := stored()
+	if len(pts) != 2 {
+		t.Fatalf("edge holds %v points after 5 writes, want 2: %v", len(pts), pts)
+	}
+
+	// an edge written by an earlier build holds repeats of each type
+	var repeats data.Points
+	for i := range 50 {
+		tomb := data.NewPointFloat(data.PointTypeTombstone, "0", 0)
+		typ := data.NewPointString(data.PointTypeNodeType, "0", data.NodeTypeGroup)
+		tomb.Time = time.Now().Add(-time.Duration(i+1) * time.Minute)
+		typ.Time = tomb.Time
+		repeats = append(repeats, tomb, typ)
+	}
+	_, err := db.js.Publish(ctx, subject, repeats.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// a write that names only one type still collapses the other
+	err = db.edgePoints(groupID, rootID, data.Points{
+		data.NewPointFloat(data.PointTypeTombstone, "", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pts, _ = stored()
+	if len(pts) != 2 {
+		t.Fatalf("edge holds %v points after rewriting repeats, want 2: %v", len(pts), pts)
+	}
+}
+
 func TestDbJetStreamBatchPoints(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()

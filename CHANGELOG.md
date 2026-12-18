@@ -42,6 +42,12 @@ For more details or to discuss releases, please visit the
 
 ### Fixed
 
+- **Rewriting a node no longer makes its stored edge grow.** Each rewrite of
+  the same node, such as a provisioning pass every minute, used to add another
+  copy of the edge's points, until a single edge message reached hundreds of
+  kilobytes and filled the store. The next write to an affected edge now
+  reduces it to one point of each type; older copies remain in the stream's
+  history until retention removes them.
 - **Go clients no longer send an unreadable point when its data is over 64 KB.**
   Such a point is now sent intact.
 - **Sync recovers on its own after a brief network outage.** Changes made on the

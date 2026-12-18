@@ -548,6 +548,15 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 // into the stream for each other device in the parent's delivery set, so
 // a node's subtree reaches every device the node does.
 func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) error {
+	// an unkeyed point is "" from a writer and "0" in the store; spell it
+	// one way before any comparison, or a stored point and the incoming
+	// point that replaces it look different and the edge keeps both
+	points = append(data.Points{}, points...)
+	for i := range points {
+		if points[i].Key == "" {
+			points[i].Key = "0"
+		}
+	}
 	points.Collapse()
 
 	if nodeID == parentID {
@@ -628,6 +637,9 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	}
 	if existing != nil {
 		dbPoints, _ = data.DecodePoints(existing.Data)
+		// an edge written before keys were spelled one way can hold
+		// several points of a type; keep the newest of each
+		dbPoints.Collapse()
 	}
 
 	// Merge: newer timestamps win
@@ -635,29 +647,6 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	for _, pIn := range edgePoints {
 		if pIn.Time.IsZero() {
 			pIn.Time = time.Now()
-		}
-		if pIn.Key == "" {
-			pIn.Key = "0"
-		}
-
-		// an edge holds one point per type and key, so a repeat in the
-		// incoming set replaces what was written for it rather than
-		// being stored beside it
-		dup := -1
-
-		for i, pW := range writePoints {
-			if pW.Type == pIn.Type && pW.Key == pIn.Key {
-				dup = i
-				break
-			}
-		}
-
-		if dup >= 0 {
-			if !writePoints[dup].Time.After(pIn.Time) {
-				writePoints[dup] = pIn
-			}
-
-			continue
 		}
 
 		found := false
