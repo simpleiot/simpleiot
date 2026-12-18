@@ -83,6 +83,11 @@ On reconnect:
 Configuration written upstream while a device is offline, or before it has ever
 connected, waits and is delivered on the next connect.
 
+Replication in either direction can also stop while the connection stays up, for
+example after a network outage too short for the connection to notice. The sync
+client logs it and restarts replication five seconds later, resuming where it
+left off.
+
 How long a device can be offline and still catch up in full depends on how much
 history the store keeps. The default is 20,000 points per value, which is
 adjustable per instance. See [Store](../ref/store.md#retention-and-durability)

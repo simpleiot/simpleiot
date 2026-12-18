@@ -73,8 +73,7 @@ nodes:
             description: State
             variableType: text
 
-        # ---- drawings; every class is prefixed with rv- because a
-        # drawing's styles apply to the whole page
+        # ---- drawings
         - file:
             description: Map drawing
             name: rover-map.svg

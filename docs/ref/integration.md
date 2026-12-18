@@ -46,8 +46,9 @@ discusses data structures in more detail.
 ## Time series data and Graphing
 
 If you need history and graphs, you can add
-[InfluxDB and Grafana](../user/graphing.md). This instantly provides history and
-graphs of all state and configuration changes that happened in the system.
+[Victoria Metrics and Grafana](../user/graphing.md). This instantly provides
+history and graphs of all state and configuration changes that happened in the
+system.
 
 ## Embedded Linux Systems
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -540,28 +541,79 @@ func (up *SyncClient) runSession(ctx context.Context, ncRemote *nats.Conn) error
 		return fmt.Errorf("error creating remote JetStream context: %v", err)
 	}
 
+	// A pump can stop while the connection stays up: its pull iterator
+	// fails, for example, after a network outage too short for the
+	// connection to notice. Nothing else would start it again, so
+	// restart both pumps; the durable consumers resume where they left
+	// off.
+	for {
+		err := up.runPumps(ctx, jsLocal, jsRemote, rootRemote.ID)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil && !errors.Is(err, errPumpStopped) {
+			return err
+		}
+		log.Printf("Sync %v: %v, restarting replication in %v\n",
+			up.config.Description, err, pumpRestartPeriod)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(pumpRestartPeriod):
+		}
+	}
+}
+
+// errPumpStopped wraps the error that stopped a pump while its session was
+// still running.
+var errPumpStopped = errors.New("replication stopped")
+
+// pumpRestartPeriod is how long a session waits before restarting its pumps
+// after one of them stopped.
+const pumpRestartPeriod = 5 * time.Second
+
+// runPumps replicates in both directions until ctx ends, returning nil, or
+// until a pump stops on its own, returning an error that wraps
+// errPumpStopped. An error starting the push pump is returned as is.
+func (up *SyncClient) runPumps(ctx context.Context, jsLocal, jsRemote jetstream.JetStream,
+	rootRemoteID string) error {
+
+	// the pumps' goroutines end with this call, so a pump still
+	// retrying a window cannot overlap the ones a restart starts
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	X := up.rootLocal.ID
 	desc := up.config.Description
 
 	// push our origin stream for our root boundary upstream
-	pushCC, err := runPump(ctx, jsLocal, jsRemote, desc, X, X, rootRemote.ID)
+	push, err := runPump(ctx, jsLocal, jsRemote, desc, X, X, rootRemoteID)
 	if err != nil {
 		return fmt.Errorf("error starting push replication: %v", err)
 	}
-	defer pushCC.Stop()
+	defer push.Stop()
 
 	// pull the stream the upstream writes our configuration to; the
 	// upstream creates it when it adopts us, so it is named rather than
 	// discovered
-	pullCC, err := runPump(ctx, jsRemote, jsLocal, desc, X, rootRemote.ID, X)
+	var pullStopped <-chan error
+	pull, err := runPump(ctx, jsRemote, jsLocal, desc, X, rootRemoteID, X)
 	if err != nil {
 		log.Printf("Sync %v: no configuration from upstream until it reconnects: %v\n",
-			up.config.Description, err)
+			desc, err)
 	} else {
-		defer pullCC.Stop()
+		defer pull.Stop()
+		pullStopped = pull.Stopped()
 	}
 
-	<-ctx.Done()
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-push.Stopped():
+		return fmt.Errorf("%w: push: %w", errPumpStopped, err)
+	case err := <-pullStopped:
+		return fmt.Errorf("%w: pull: %w", errPumpStopped, err)
+	}
 }
 
 // pumpWindowSize is how many messages a pump sends before waiting for the
@@ -597,9 +649,23 @@ type asyncPublisher interface {
 		opts ...jetstream.PublishOpt) (jetstream.PubAckFuture, error)
 }
 
-// pumpStopper shuts a running pump down.
-type pumpStopper interface {
-	Stop()
+// pump is a running copy of one stream, started by runPump.
+type pump struct {
+	it       jetstream.MessagesContext
+	stopped  chan error
+	stopping atomic.Bool
+}
+
+// Stop shuts the pump down.
+func (p *pump) Stop() {
+	p.stopping.Store(true)
+	p.it.Stop()
+}
+
+// Stopped receives the error that stopped the pump when it stops on its own,
+// rather than through Stop or the end of its context.
+func (p *pump) Stopped() <-chan error {
+	return p.stopped
 }
 
 // sendWindow publishes every message in a window, waits for the receiving
@@ -656,7 +722,7 @@ func sendWindow(ctx context.Context, dst asyncPublisher, window []pumpMsg) error
 // history until the history catches up (see runSnapshot), so the receiving
 // side learns current values without waiting for the backlog.
 func runPump(ctx context.Context, src, dst jetstream.JetStream,
-	desc, boundary, origin, durableFor string) (pumpStopper, error) {
+	desc, boundary, origin, durableFor string) (*pump, error) {
 
 	name := fmt.Sprintf("inst_%v_%v", boundary, origin)
 
@@ -727,12 +793,19 @@ func runPump(ctx context.Context, src, dst jetstream.JetStream,
 		return nil, fmt.Errorf("error iterating %v: %v", name, err)
 	}
 
+	p := &pump{it: it, stopped: make(chan error, 1)}
+
 	go func() {
 		defer stopSnapshot()
 		for {
 			window, caughtUp, err := fillWindow(it)
 			if err != nil {
-				// the iterator was stopped, or the session ended
+				// report it unless the pump was stopped or the session
+				// ended: the iterator can also fail on its own while the
+				// connection stays up
+				if ctx.Err() == nil && !p.stopping.Load() {
+					p.stopped <- err
+				}
 				return
 			}
 
@@ -770,7 +843,7 @@ func runPump(ctx context.Context, src, dst jetstream.JetStream,
 		}
 	}()
 
-	return it, nil
+	return p, nil
 }
 
 // pumpWindowDelay holds a pump back between windows. It is zero except in
