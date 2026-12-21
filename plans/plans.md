@@ -33,4 +33,4 @@
 | 2026-11-05-svg-widget.md                         | **COMPLETE**                                                                            | ccbaf16b      |
 | 2026-11-10-builtin-tls-certificates.md           | **COMPLETE** (staging CA check on a public host pending; close #877, #812, #72 on push) | d8ef593b      |
 | 2026-12-11-nats-health-and-metrics.md            | **COMPLETE**                                                                            | b643c526      |
-| 2026-12-18-store-size-limit-and-trim.md          | **NOT STARTED**                                                                         | 7cfb61b3      |
+| 2026-12-18-store-size-limit-and-trim.md          | **IN PROGRESS**                                                                         | 7cfb61b3      |

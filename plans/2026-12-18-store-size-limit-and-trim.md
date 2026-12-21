@@ -1,52 +1,98 @@
 # Store size limit and automatic trimming
 
 ## Goal
-- A full JetStream store must never block writes. When the store nears its limit, SIOT drops old history and keeps each subject's newest value (ADR-7).
-- Today the limit is chosen by NATS at startup: 75% of free disk plus 75% of the recovered store. siot.bec-systems.com reached it on 2026-12-18.
-- Builds on the 2026-12-11 NATS health and metrics plan. At the limit, the health monitor (`server/health.go`) fails `WriteHealth` and exits after 3 checks (about 90 s). With `Restart=always`, that becomes a restart loop that frees no space and takes down the UI, rules, and sync on every cycle.
-- Decision: siot never exits on its own because of store health. It logs, reports, and keeps serving from its caches.
 
-## Phase 1: Health monitor reports, never exits
-- Remove `failLimit` and the exit from `healthMonitor.run`. Keep the checks, the log line on each change of state, and the `storeHealth` point.
-- After a disk-full write error, NATS keeps the error on the stream (`setWriteErr` in `filestore.go`), even once space is freed. Detect that case: a stream write error while the disk has free space. Log and report "restart siot to resume writes". Do not restart.
-- Update the exit description in `docs/ref/reliability.md` (line 39) and the store health entry in `CHANGELOG.md` (Unreleased).
+- A full store never blocks writes and never stops siot. Under pressure, SIOT
+  lowers per-subject history on every stream at once, and each subject always
+  keeps its newest messages (ADR-7).
+- The health monitor (`server/health.go`) exits after about 90 s of failed write
+  checks. With `Restart=always`, that becomes a restart loop that frees no
+  space.
 
-## Phase 2: Configurable limit
-- Add `--storeMaxBytes` / `SIOT_STORE_MAX_BYTES`, read in `server/args.go`.
-- Set `opts.JetStreamMaxStore` in `newNatsServer` (`server/nats-server.go`) when it is given.
-- Without it, keep the limit NATS derives. The trimmer reads whatever the effective limit is, so it works either way.
-- Log the effective limit at startup next to `retentionDescription`, and state that it counts uncompressed bytes.
-- Add `--storeMinFreeDisk` / `SIOT_STORE_MIN_FREE_DISK`, the free-disk fraction that starts trimming (default 10%).
+![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
 
-## Phase 3: Trimmer in the store
-- The server passes a usage function to the store config that returns stored bytes and the limit, from `Server.Jsz`, the same source as `natsStatsPoints` (`server/nats-stats.go`). The store's JetStream client cannot see server-level limits.
-- The trimmer also checks free space on the `SIOT_DATA` filesystem with gopsutil `disk.Usage`, as `client/update.go` does. The JetStream limit is fixed at startup and counts only JetStream's messages, so free disk covers what the limit misses: update downloads, transferred files, logs, and other programs on the disk, a `--storeMaxBytes` set larger than the disk, and file store overhead such as index files and space not yet reclaimed after deletes.
-- A store goroutine checks both every 15 s. It also runs right away when a publish fails with error 10023.
-- Trim when either is under pressure: JetStream usage above 85% of its limit, or free disk below 10% of the filesystem. Take the stream with the most bytes and halve its `MaxMsgsPerSubject` with `UpdateStream`. NATS trims every subject to its newest N messages.
-- Repeat with the next stream until both are clear again: usage below 75%, and free disk above 15%. The floor is 100 messages per subject (`trimFloorMsgsPerSubject`). That keeps current state plus some recent history, and it is never higher than the configured cap.
-- Space on disk may come back only after NATS compacts the trimmed blocks. Re-check free disk on the next pass instead of trimming further in the same pass.
-- When every stream is at the floor and the store is still over its limit or the disk is still low, stop trimming, then log and report it through `storeHealth`. Either the space is held by something other than the store, or the subjects are too many or too large for the limit.
-- Keep the trimmed caps in memory, so that `applyPolicy` (`store/replica.go`) does not raise them again while the instance runs. A restart goes back to the configured retention, and the store refills toward the limit.
-- Log every trim: stream, old and new cap, and bytes before and after.
+## Phase 1: Health monitor never exits
 
-## Phase 4: Visibility
-- Store bytes and the limit are already reported by the `natsServer` metrics type (`metricNatsServerStoreBytes`, `metricNatsServerStoreMax`). Reuse them, without adding new store metrics.
-- Add one root-node point, `storeTrimmed`, holding the time of the last trim. Set `storeHealth` to a warning while usage is above the high mark.
-- Write these after trimming, when the store accepts writes again. The root node syncs upstream, so the cloud sees a device under storage pressure.
+- Remove `failLimit` and the exit from `healthMonitor.run`. Keep the checks, the
+  log line, and the `storeHealth` point.
+- After a disk-full write error, NATS keeps the error on the stream until a
+  restart (`setWriteErr`). Report it as "restart siot to resume writes".
+- Update `docs/ref/reliability.md` and the store health entry in `CHANGELOG.md`
+  (Unreleased).
+
+## Phase 2: Trimmer
+
+- Pressure means either of two things. JetStream usage is above 85% of its
+  limit, read from `Server.Jsz` through a function the server passes to the
+  store. Or free disk on `SIOT_DATA` is below 10%, from gopsutil `disk.Usage`.
+- Check every 15 s, and right away when a publish fails with error 10023.
+- Under pressure, lower one effective `MaxMsgsPerSubject` by 25%.
+  `maxMsgsForStream` returns it, so `applyPolicy` applies it to every stream,
+  including replicas found later. Only subjects deeper than the cap lose
+  history.
+- Lower it by 25% again on each following pass until usage is below 75% and free
+  disk is above 15%. Space on disk comes back as NATS compacts, so wait for the
+  next pass before lowering again. From 90000 to the floor takes 24 steps, about
+  6 minutes. That is fast enough, since trimming starts at 85%, before writes
+  fail.
+- The floor is 100 messages per subject, and the cap never goes above the
+  configured value. If pressure remains at the floor, stop and report it through
+  `storeHealth`: the space is held outside the store, or the subjects are too
+  many or too large.
+- The effective cap is saved as a root-node point, `storeMsgsPerSubject`, read
+  at startup like `storeMetrics` (`store/store.go`). The cap at startup is the
+  lower of the configured value and the point, or the configured value when
+  there is no point. Streams keep a lowered cap across restarts, instead of
+  being raised and trimmed again.
+- The trimmer never raises the cap. To raise it, edit or clear the point in the
+  UI, or from upstream through sync. A lower `--storeMaxMsgsPerSubject` takes
+  effect at the next start.
+- Write the point after each trim, once writes succeed again. If that write
+  fails, the streams still hold the lowered cap, and the trimmer lowers the cap
+  again if a restart brings back the older value.
+- When the point changes at runtime, apply the new cap to every stream; this is
+  how an edit in the UI raises history.
+- Log each step: the trigger, the old and new cap, and the bytes before and
+  after.
+
+## Phase 3: Visibility
+
+- `storeMsgsPerSubject` syncs upstream, so the cloud sees a device under
+  pressure.
+- Store bytes and the limit are already reported by the `natsServer` metrics
+  type.
 - Add the point type to `data/schema.go` and `ui/src/lib/siot/schema.ts`.
+- Show `storeMsgsPerSubject` as a number input in the device editor
+  (`ui/src/lib/nodes/device/Editor.svelte`), next to the `storeMetrics`
+  settings, with a note that the trimmer lowers it and that raising it lets
+  history grow again. This is how someone raises the cap after freeing space.
 
 ## Tests
-- Set a small `JetStreamMaxStore` in a store test and write until trimming runs. Check that writes keep succeeding and every subject still returns its newest value.
-- Check that a rarely written config point survives trimming of a busy stream.
-- Use an injected disk usage function to check that low free disk starts trimming with the JetStream limit far away, and that trimming stops and reports once every stream is at the floor.
-- Check that `applyPolicy` does not undo a trimmed cap.
-- Extend `TestWriteHealthStoreLimit`: with trimming on, the store recovers and `storeHealth` returns to ok.
-- Health monitor tests: a failing check is reported and logged, and `run` keeps going.
+
+- With a small `JetStreamMaxStore`, write until trimming runs. Writes keep
+  succeeding, every subject still has its newest value, and a rarely written
+  config point survives.
+- With an injected disk usage function, low free disk starts trimming, and
+  trimming stops and reports at the floor.
+- A replica stream created after a trim gets the lowered cap.
+- After a restart the cap is the lower of the point and the configured value;
+  editing the point raises the cap on every stream.
+- The health monitor keeps running when a check fails, and
+  `TestWriteHealthStoreLimit` sees `storeHealth` return to ok.
 
 ## Docs and changelog
-- `docs/ref/store.md`: the limit, the free-disk threshold, how trimming works, and what is lost (history, never current state).
-- ADR-7: update the retention default from 5000 to 20000 and add a note on size pressure.
-- CHANGELOG: siot no longer exits when the store is unhealthy; a full store trims old history and keeps accepting writes; new `--storeMaxBytes` and `--storeMinFreeDisk` options.
 
-## Open questions
-- Should replica streams be trimmed before this instance's own streams?
+- `docs/ref/store.md`: when trimming starts, what it keeps, and the
+  `storeMsgsPerSubject` point.
+- ADR-7: change the retention default from 5000 to 20000, and add a note on
+  trimming under size pressure.
+- CHANGELOG: siot no longer exits when the store is unhealthy, and a full store
+  trims old history and keeps accepting writes.
+
+## Not included
+
+- No `--storeMaxBytes`. The NATS default limit, 75% of free disk plus the store
+  at each start, scales with the disk, and the free-disk check covers the rest.
+  If a deployment needs to cap the store's share of a shared disk, add a
+  percentage option at that point.
+- No `--storeMinFreeDisk`. The thresholds are fixed.
