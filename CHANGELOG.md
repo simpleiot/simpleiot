@@ -18,6 +18,13 @@ For more details or to discuss releases, please visit the
   store at its size limit, and shows the result as **Store** on the instance.
   The process keeps running. See
   [store health](docs/ref/reliability.md#store-health).
+- **A store running short of space trims old history and keeps accepting
+  writes.** Above 85% of its JetStream limit, or below 10% free disk, the store
+  lowers per-subject history on every stream by 25% at a time, never below 100
+  messages, and each subject keeps its newest values. The lowered value is the
+  `storeMsgsPerSubject` point on the instance, which holds across restarts; edit
+  it to let history grow again. See
+  [trimming](docs/ref/store.md#trimming-when-space-runs-short).
 - **Metrics can track the embedded NATS server.** A metrics node of type
   `natsServer` records store use against its limit, JetStream API errors, slow
   and stale connections, and message traffic, so a disk filling up shows before

@@ -56,6 +56,11 @@ const (
 	// store accepts writes, or the error that stopped it. It is written when
 	// the state changes.
 	PointTypeStoreHealth = "storeHealth"
+	// PointTypeStoreMsgsPerSubject on an instance's root node is the
+	// per-subject history the store keeps. The store lowers it when the
+	// store or disk runs short of space; raising it lets history grow
+	// again. It never goes above --storeMaxMsgsPerSubject.
+	PointTypeStoreMsgsPerSubject = "storeMsgsPerSubject"
 
 	PointTypeReadOnly   = "readOnly"
 	PointTypeURI        = "uri"

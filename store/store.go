@@ -55,6 +55,10 @@ type Store struct {
 	// once rather than continuously
 	pointErrMu   sync.Mutex
 	pointErrLast map[string]time.Time
+
+	// trim lowers per-subject history under space pressure; nil when the
+	// store cannot measure its space
+	trim *trimmer
 }
 
 // Params are used to configure a store
@@ -67,6 +71,10 @@ type Params struct {
 	ID string
 	// JsConfig holds JetStream tunables (retention, etc.)
 	JsConfig JsConfig
+	// StoreUsage and DiskUsage let the store trim history when it runs
+	// short of space. With neither, it does not trim.
+	StoreUsage UsageFunc
+	DiskUsage  DiskFunc
 }
 
 // NewStore creates a new NATS client for handling SIOT requests
@@ -101,6 +109,14 @@ func NewStore(p Params) (*Store, error) {
 			data.PointTypeMetricNatsCycleNode, metricsPeriodDefault),
 		metricCycleNodeChildren: client.NewMetric(p.Nc, "",
 			data.PointTypeMetricNatsCycleNodeChildren, metricsPeriodDefault),
+	}
+
+	if p.StoreUsage != nil || p.DiskUsage != nil {
+		st.trim = newTrimmer(db, p.StoreUsage, p.DiskUsage, func(c int64) error {
+			return client.SendNodePoint(p.Nc, db.rootNodeID(),
+				data.NewPointFloat(data.PointTypeStoreMsgsPerSubject, "", float64(c)),
+				true)
+		})
 	}
 
 	// metrics are off until StartMetrics reads the root node's settings
@@ -199,6 +215,17 @@ func (st *Store) Run() error {
 	// re-broadcast changed tips locally (ADR-7 Stage 3)
 	replicas := st.db.runReplicaManager()
 
+	stopTrim := make(chan struct{})
+	trimDone := make(chan struct{})
+	if st.trim != nil {
+		go func() {
+			st.trim.run(stopTrim)
+			close(trimDone)
+		}()
+	} else {
+		close(trimDone)
+	}
+
 done:
 	for {
 		select {
@@ -212,6 +239,8 @@ done:
 	}
 
 	// clean up
+	close(stopTrim)
+	<-trimDone
 	replicas.Stop()
 
 	for k := range st.subscriptions {
@@ -224,6 +253,15 @@ done:
 	st.db.Close()
 
 	return nil
+}
+
+// TrimHealth reports a store that is short of space and can trim no
+// further.
+func (st *Store) TrimHealth() error {
+	if st.trim == nil {
+		return nil
+	}
+	return st.trim.health()
 }
 
 // Stop the store

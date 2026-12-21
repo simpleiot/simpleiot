@@ -326,6 +326,11 @@ func (s *Server) Run() error {
 			Compression:       o.StoreCompression,
 		},
 	}
+	// the store can only measure its space on an embedded server
+	if s.natsServer != nil {
+		storeParams.StoreUsage = storeUsage(s.natsServer)
+		storeParams.DiskUsage = diskUsage(o.DataDir)
+	}
 
 	siotStore, err := store.NewStore(storeParams)
 
@@ -512,7 +517,7 @@ func (s *Server) Run() error {
 
 		h := &healthMonitor{
 			period: healthPeriodDefault,
-			checks: []func() error{siotStore.WriteHealth},
+			checks: []func() error{siotStore.WriteHealth, siotStore.TrimHealth},
 			report: func(state string) error {
 				return client.SendNodePoint(s.nc, rootNode.ID,
 					data.NewPointString(data.PointTypeStoreHealth, "", state), true)

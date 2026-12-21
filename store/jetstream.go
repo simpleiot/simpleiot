@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -111,6 +112,15 @@ type DbJetStream struct {
 
 	// health tracks failed writes; see WriteHealth
 	health writeHealth
+
+	// msgCap is the per-subject history in effect when it is below the
+	// configured value, 0 otherwise. The trimmer lowers it when space
+	// runs short, and the storeMsgsPerSubject root point sets it (see
+	// trim.go).
+	msgCap atomic.Int64
+	// trimKick asks the trimmer for a pass now, after a write was refused
+	// for lack of space
+	trimKick chan struct{}
 }
 
 // streamName returns the stream name for a (boundary, origin) pair.
@@ -201,6 +211,7 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		localPoints: make(map[string]bool),
 		streams:     make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
+		trimKick:    make(chan struct{}, 1),
 	}
 
 	log.Println("STORE: retention:", db.retentionDescription())
@@ -227,6 +238,10 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 			return nil, fmt.Errorf("error initializing root node: %v", err)
 		}
 	}
+
+	// before any stream is created or updated, so streams keep a cap
+	// lowered before a restart
+	db.initMsgCap()
 
 	if len(db.meta.JWTKey) == 0 {
 		err = db.initJwtKey()
@@ -395,11 +410,20 @@ func (db *DbJetStream) compressionDescription() string {
 }
 
 // maxMsgsForStream resolves the per-subject retention limit for a
-// stream by name. Every stream currently gets the instance default;
-// Stage 3 adds per-boundary and per-replica overrides here (a hub
-// keeps long history on replicas while a device keeps a short local
-// buffer).
+// stream by name. Every stream gets the same limit, so history is the
+// same depth everywhere: the configured value, or the lower cap the
+// trimmer or the storeMsgsPerSubject point has set.
 func (db *DbJetStream) maxMsgsForStream(_ string) int64 {
+	configured := db.configuredMaxMsgs()
+	if c := db.msgCap.Load(); c > 0 && (configured == 0 || c < configured) {
+		return c
+	}
+	return configured
+}
+
+// configuredMaxMsgs resolves the configured per-subject limit; 0 means
+// unlimited.
+func (db *DbJetStream) configuredMaxMsgs() int64 {
 	switch {
 	case db.cfg.MaxMsgsPerSubject > 0:
 		return db.cfg.MaxMsgsPerSubject

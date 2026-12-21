@@ -198,6 +198,12 @@ Used in the [Python client README](../../python/).
 
 Used in the [JavaScript client README](../../js/simpleiot-js/).
 
+### Store trimming
+
+![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
+
+Used in [Store](store.md#trimming-when-space-runs-short).
+
 ### ADR-7: JetStream store
 
 ![node points in a stream](../adr/assets/node-stream.svg)
