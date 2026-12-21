@@ -13,12 +13,11 @@ For more details or to discuss releases, please visit the
 
 ### Added
 
-- **An instance notices when its store stops saving data, and restarts.** The
-  server checks every 30 seconds that the store accepts writes, catching a full
-  disk or a store at its size limit, and shows the result as **Store** on the
-  instance. After about a minute of failures the process exits with an error, so
-  run SIOT under a service manager that restarts it, as the packaged systemd
-  unit does. See [store health](docs/ref/reliability.md#store-health).
+- **An instance notices when its store stops saving data.** The server checks
+  every 30 seconds that the store accepts writes, catching a full disk or a
+  store at its size limit, and shows the result as **Store** on the instance.
+  The process keeps running. See
+  [store health](docs/ref/reliability.md#store-health).
 - **Metrics can track the embedded NATS server.** A metrics node of type
   `natsServer` records store use against its limit, JetStream API errors, slow
   and stale connections, and message traffic, so a disk filling up shows before
@@ -42,12 +41,12 @@ For more details or to discuss releases, please visit the
 
 ### Fixed
 
-- **Rewriting a node no longer makes its stored edge grow.** Each rewrite of
-  the same node, such as a provisioning pass every minute, used to add another
-  copy of the edge's points, until a single edge message reached hundreds of
-  kilobytes and filled the store. The next write to an affected edge now
-  reduces it to one point of each type; older copies remain in the stream's
-  history until retention removes them.
+- **Rewriting a node no longer makes its stored edge grow.** Each rewrite of the
+  same node, such as a provisioning pass every minute, used to add another copy
+  of the edge's points, until a single edge message reached hundreds of
+  kilobytes and filled the store. The next write to an affected edge now reduces
+  it to one point of each type; older copies remain in the stream's history
+  until retention removes them.
 - **Go clients no longer send an unreadable point when its data is over 64 KB.**
   Such a point is now sent intact.
 - **Sync recovers on its own after a brief network outage.** Changes made on the

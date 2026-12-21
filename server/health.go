@@ -10,24 +10,19 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 )
 
-const (
-	healthPeriodDefault = 30 * time.Second
-	// healthFailLimit is how many checks in a row may fail before the
-	// process exits, so a brief error can clear without a restart
-	healthFailLimit = 3
-)
+const healthPeriodDefault = 30 * time.Second
 
 // healthOK is the storeHealth value while the store accepts writes.
 const healthOK = "ok"
 
 // healthMonitor checks that the store still accepts writes. Each check runs
 // every check function; the first error is the state. A change of state is
-// logged and reported, and a failure that lasts failLimit checks ends run
-// with an error, which exits the process so a supervisor restarts it.
+// logged and reported. A failure never stops the process: a restart frees no
+// disk space, and the store trims its own history when it runs short (see
+// store/trim.go).
 type healthMonitor struct {
-	period    time.Duration
-	failLimit int
-	checks    []func() error
+	period time.Duration
+	checks []func() error
 	// report records a change of state. It goes through the store, so it
 	// may fail, after a timeout, when the store is the problem. That is
 	// logged and not retried, so it does not delay the next check.
@@ -48,7 +43,6 @@ func (h *healthMonitor) check() error {
 
 // run checks at once, then every period, until stop is closed.
 func (h *healthMonitor) run(stop <-chan struct{}) error {
-	fails := 0
 	t := time.NewTicker(h.period)
 	defer t.Stop()
 
@@ -56,14 +50,7 @@ func (h *healthMonitor) run(stop <-chan struct{}) error {
 		err := h.check()
 		state := healthOK
 		if err != nil {
-			state = err.Error()
-			fails++
-		} else {
-			fails = 0
-		}
-
-		if err != nil && fails >= h.failLimit {
-			return fmt.Errorf("store unhealthy for %v checks: %w", fails, err)
+			state = withHint(err.Error())
 		}
 
 		if state != h.last {
@@ -84,6 +71,17 @@ func (h *healthMonitor) run(stop <-chan struct{}) error {
 		case <-t.C:
 		}
 	}
+}
+
+// withHint adds what to do to a state that only a restart clears. After a
+// write fails for lack of disk space, NATS keeps the error on the stream and
+// refuses further writes to it until the server restarts, even once space has
+// been freed.
+func withHint(state string) string {
+	if strings.Contains(state, "no space left on device") {
+		return state + "; free disk space, then restart siot to resume writes"
+	}
+	return state
 }
 
 // natsHealth checks the embedded NATS server: it accepts connections,

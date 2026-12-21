@@ -511,9 +511,8 @@ func (s *Server) Run() error {
 		}
 
 		h := &healthMonitor{
-			period:    healthPeriodDefault,
-			failLimit: healthFailLimit,
-			checks:    []func() error{siotStore.WriteHealth},
+			period: healthPeriodDefault,
+			checks: []func() error{siotStore.WriteHealth},
 			report: func(state string) error {
 				return client.SendNodePoint(s.nc, rootNode.ID,
 					data.NewPointString(data.PointTypeStoreHealth, "", state), true)

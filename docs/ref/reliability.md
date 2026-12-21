@@ -35,10 +35,11 @@ error. The point is written when the state changes, and the web UI shows it as
 while the store can still write it, so it reports a partial failure or a
 recovery. A store that cannot write at all is reported in the log.
 
-When three checks in a row fail, about a minute, the process logs the error and
-exits with a non-zero status, so the service manager restarts it. A restart
-clears errors such as a disk that was remounted. A full disk fails again at
-start-up until space is freed, and each attempt is in the system log.
+A failed check never stops the process, since a restart frees no space and the
+rest of the instance keeps working. The error is logged once, when it starts.
+After a write fails because the disk is full, NATS refuses further writes to
+that stream until it restarts, even once space has been freed, so the state then
+says to free space and restart siot.
 
 To see a disk filling up before it stops the store, add a metrics node of type
 `natsServer`; see [NATS server metrics](../user/metrics.md#nats-server-metrics).

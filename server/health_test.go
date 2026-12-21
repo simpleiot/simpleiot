@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,27 +36,33 @@ func (f *fakeHealth) report(state string) error {
 	return nil
 }
 
-func TestHealthMonitorExitsAfterLimit(t *testing.T) {
+// A sustained failure is reported and the monitor keeps running, since a
+// restart frees no space.
+func TestHealthMonitorKeepsRunning(t *testing.T) {
 	fail := errors.New("disk full")
 	f := &fakeHealth{results: []error{nil, fail, nil, fail}}
 	h := &healthMonitor{
-		period:    time.Millisecond,
-		failLimit: 3,
-		checks:    []func() error{f.check},
-		report:    f.report,
+		period: time.Millisecond,
+		checks: []func() error{f.check},
+		report: f.report,
 	}
 
+	stop := make(chan struct{})
 	done := make(chan error)
-	go func() { done <- h.run(make(chan struct{})) }()
+	go func() { done <- h.run(stop) }()
 
 	select {
 	case err := <-done:
-		if !errors.Is(err, fail) {
-			t.Fatal("run returned", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run did not exit on a sustained failure")
+		t.Fatal("run stopped on a failure:", err)
+	case <-time.After(50 * time.Millisecond):
 	}
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	// each change of state is reported once: a single failure that cleared,
 	// then the sustained one
@@ -73,11 +80,10 @@ func TestHealthMonitorExitsAfterLimit(t *testing.T) {
 func TestHealthMonitorSkipsUnchangedState(t *testing.T) {
 	f := &fakeHealth{results: []error{nil}}
 	h := &healthMonitor{
-		period:    time.Millisecond,
-		failLimit: 3,
-		checks:    []func() error{f.check},
-		report:    f.report,
-		last:      healthOK,
+		period: time.Millisecond,
+		checks: []func() error{f.check},
+		report: f.report,
+		last:   healthOK,
 	}
 
 	stop := make(chan struct{})
@@ -91,6 +97,16 @@ func TestHealthMonitorSkipsUnchangedState(t *testing.T) {
 
 	if len(f.reports) != 0 {
 		t.Fatal("an unchanged healthy state was written:", f.reports)
+	}
+}
+
+func TestWithHint(t *testing.T) {
+	full := "write /data/jetstream/x: no space left on device"
+	if got := withHint(full); !strings.Contains(got, "restart siot") {
+		t.Fatal("disk full state has no hint:", got)
+	}
+	if got := withHint("disk full"); got != "disk full" {
+		t.Fatal("other state changed:", got)
 	}
 }
 
@@ -130,23 +146,32 @@ func TestNatsHealthJetStreamDisabled(t *testing.T) {
 }
 
 // When the store cannot record the state, the report fails after a timeout.
-// It is not retried on every check, so it does not delay the exit.
+// It is not retried on every check, so it does not delay the next check.
 func TestHealthMonitorReportFailureNotRetried(t *testing.T) {
 	fail := errors.New("disk full")
+	var mu sync.Mutex
 	var reports int
 	h := &healthMonitor{
-		period:    time.Millisecond,
-		failLimit: 3,
-		checks:    []func() error{func() error { return fail }},
+		period: time.Millisecond,
+		checks: []func() error{func() error { return fail }},
 		report: func(string) error {
+			mu.Lock()
+			defer mu.Unlock()
 			reports++
 			return errors.New("timeout")
 		},
 	}
 
-	if err := h.run(make(chan struct{})); !errors.Is(err, fail) {
-		t.Fatal("run returned", err)
+	stop := make(chan struct{})
+	done := make(chan error)
+	go func() { done <- h.run(stop) }()
+	time.Sleep(20 * time.Millisecond)
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if reports != 1 {
 		t.Fatalf("report called %v times, want 1", reports)
 	}
