@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 622" width="900" height="622" role="img" aria-label="Every 15 seconds the store trimmer reads JetStream usage and free disk; under pressure it lowers one per-subject cap by 25 percent, applies it to every stream so only the busiest subjects lose old messages, and records the cap on the root node">
+  <!-- Simple IoT diagram style: see docs/ref/documentation.md (Diagrams). -->
+  <style>
+  :root {
+    --bg: #ffffff; --fg: #1f1f1f; --muted: #5f5f5f; --line: #3a3a3a;
+    --blue: #dae8fc; --blue-s: #6c8ebf;
+    --green: #d5e8d4; --green-s: #82b366;
+    --yellow: #fff2cc; --yellow-s: #d6b656;
+    --purple: #e1d5e7; --purple-s: #9673a6;
+    --orange: #ffe6cc; --orange-s: #d79b00;
+    --red: #f8cecc; --red-s: #b85450;
+    --gray: #f5f5f5; --gray-s: #9a9a9a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a1a; --fg: #f0f0f0; --muted: #a8a8a8; --line: #c8c8c8;
+      --blue: #1e2a3d; --green: #1f3320; --yellow: #38321c;
+      --purple: #2f2538; --orange: #3d2a14; --red: #3d1f1f;
+      --gray: #242424; --gray-s: #5a5a5a;
+    }
+  }
+  svg { font-family: Inter, Helvetica, Arial, sans-serif; }
+  .bg { fill: var(--bg); }
+  text { fill: var(--fg); font-size: 12px; dominant-baseline: central; }
+  .title { font-size: 14px; font-weight: 600; dominant-baseline: auto; }
+  .small { font-size: 11px; }
+  .muted { fill: var(--muted); }
+  .bold { font-weight: 600; }
+  .mono { font-family: "JetBrains Mono", Menlo, Consolas, monospace; font-size: 11px; }
+  .shape { stroke-width: 1.2; }
+  .blue { fill: var(--blue); stroke: var(--blue-s); }
+  .green { fill: var(--green); stroke: var(--green-s); }
+  .yellow { fill: var(--yellow); stroke: var(--yellow-s); }
+  .purple { fill: var(--purple); stroke: var(--purple-s); }
+  .orange { fill: var(--orange); stroke: var(--orange-s); }
+  .red { fill: var(--red); stroke: var(--red-s); }
+  .gray { fill: var(--gray); stroke: var(--gray-s); }
+  .dashed { stroke-dasharray: 5 4; }
+  .edge { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+  .edge.c-blue { stroke: var(--blue-s); }
+  .edge.c-green { stroke: var(--green-s); }
+  .edge.c-purple { stroke: var(--purple-s); }
+  .edge.c-orange { stroke: var(--orange-s); }
+  .edge.c-red { stroke: var(--red-s); }
+  .head { fill: var(--line); }
+  .head.c-blue { fill: var(--blue-s); }
+  .head.c-green { fill: var(--green-s); }
+  .head.c-purple { fill: var(--purple-s); }
+  .head.c-orange { fill: var(--orange-s); }
+  .head.c-red { fill: var(--red-s); }
+  .actor { fill: none; stroke: var(--fg); stroke-width: 1.5; }
+  .label-bg { fill: var(--bg); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-blue" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-green" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-purple" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-orange" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-red" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" width="900" height="622" rx="8"/>
+  <rect class="shape gray" x="20" y="20" width="860" height="582" rx="10"/>
+  <text class="title" x="32" y="44">📦 SIOT instance</text>
+
+  <!-- inputs -->
+  <rect class="shape purple" x="40" y="62" width="190" height="74" rx="6"/>
+  <text x="135" y="78" text-anchor="middle">JetStream usage</text>
+  <text x="135" y="95" text-anchor="middle" class="small muted">bytes stored, from Jsz</text>
+  <text x="135" y="111" text-anchor="middle" class="small">limit = 0.75 × (free + store)</text>
+  <text x="135" y="125" text-anchor="middle" class="small">set by NATS at each start</text>
+  <rect class="shape orange" x="40" y="146" width="190" height="58" rx="6"/>
+  <text x="135" y="162" text-anchor="middle">Free disk</text>
+  <text x="135" y="178" text-anchor="middle" class="small muted">SIOT_DATA filesystem</text>
+  <text x="135" y="193" text-anchor="middle" class="small">limit: keep 10% of it free</text>
+  <rect class="shape red dashed" x="40" y="214" width="190" height="40" rx="6"/>
+  <text x="135" y="227" text-anchor="middle">Publish refused</text>
+  <text x="135" y="243" text-anchor="middle" class="small muted">error 10023: check now</text>
+  <path class="edge" d="M230,99 H260 M230,175 H260 M230,234 H260 M260,99 V234"/>
+  <path class="edge" d="M260,138 H288" marker-end="url(#arrow)"/>
+
+  <!-- trimmer -->
+  <rect class="shape blue" x="290" y="110" width="170" height="56" rx="6"/>
+  <text x="375" y="128" text-anchor="middle" class="bold">Trimmer</text>
+  <text x="375" y="147" text-anchor="middle" class="small muted">checks every 15 s</text>
+  <path class="edge" d="M375,166 V198" marker-end="url(#arrow)"/>
+
+  <!-- decision -->
+  <rect class="shape red" x="275" y="200" width="200" height="92" rx="6"/>
+  <text x="375" y="216" text-anchor="middle" class="bold">Under pressure?</text>
+  <text x="375" y="234" text-anchor="middle" class="small">start: store &gt; 85% of JetStream limit</text>
+  <text x="375" y="248" text-anchor="middle" class="small">or free disk &lt; 10%</text>
+  <text x="375" y="266" text-anchor="middle" class="small">clear: store &lt; 75% of JetStream limit</text>
+  <text x="375" y="280" text-anchor="middle" class="small">and free disk &gt; 15%</text>
+
+  <!-- no -->
+  <path class="edge" d="M275,262 H252 V328 H232" marker-end="url(#arrow)"/>
+  <rect class="label-bg" x="240" y="284" width="24" height="16"/>
+  <text x="252" y="292" text-anchor="middle" class="small">no</text>
+  <rect class="shape gray" x="40" y="300" width="190" height="56" rx="6"/>
+  <text x="135" y="318" text-anchor="middle">Leave the cap as is</text>
+  <text x="135" y="337" text-anchor="middle" class="small muted">wait for the next check</text>
+
+  <!-- yes -->
+  <path class="edge" d="M375,292 V314" marker-end="url(#arrow)"/>
+  <rect class="label-bg" x="381" y="295" width="112" height="16"/>
+  <text x="384" y="303" class="small">yes: lower by 25%</text>
+  <rect class="shape blue" x="275" y="316" width="200" height="72" rx="6"/>
+  <text x="375" y="331" text-anchor="middle" class="bold">cap</text>
+  <text x="375" y="348" text-anchor="middle" class="small muted">never below 100,</text>
+  <text x="375" y="362" text-anchor="middle" class="small muted">applied to every stream,</text>
+  <text x="375" y="376" text-anchor="middle" class="small muted">saved as storeMsgsPerSubject</text>
+  <path class="edge" d="M475,340 H518" marker-end="url(#arrow)"/>
+
+  <!-- streams -->
+  <rect class="shape gray" x="520" y="70" width="340" height="282" rx="10"/>
+  <text class="title" x="532" y="94">🗄️ JetStream streams</text>
+  <rect class="shape purple" x="540" y="106" width="300" height="28" rx="14"/>
+  <text x="560" y="120" class="mono">inst_A_A</text>
+  <text x="820" y="120" text-anchor="end" class="small muted">own</text>
+  <rect class="shape purple dashed" x="540" y="142" width="300" height="28" rx="14"/>
+  <text x="560" y="156" class="mono">inst_B_B</text>
+  <text x="820" y="156" text-anchor="end" class="small muted">replica, same cap</text>
+  <text x="690" y="192" text-anchor="middle" class="small muted">each subject keeps its newest cap messages</text>
+
+  <text x="545" y="222" class="mono">p.temp</text>
+  <rect class="shape red dashed" x="600" y="212" width="60" height="20"/>
+  <text x="630" y="222" text-anchor="middle" class="small">dropped</text>
+  <rect class="shape yellow" x="660" y="212" width="180" height="20"/>
+  <text x="750" y="222" text-anchor="middle" class="small">newest kept</text>
+
+  <text x="545" y="262" class="mono">p.descr</text>
+  <rect class="shape yellow" x="820" y="252" width="20" height="20"/>
+  <text x="812" y="262" text-anchor="end" class="small muted">3 msgs, untouched</text>
+
+  <path class="edge dashed" d="M660,204 V282"/>
+  <text x="660" y="294" text-anchor="middle" class="small">cap</text>
+  <text x="690" y="318" text-anchor="middle" class="small muted">oldest ← messages → newest</text>
+
+  <!-- report -->
+  <path class="edge" d="M440,388 V398 H518" marker-end="url(#arrow)"/>
+    <rect class="shape green" x="520" y="374" width="120" height="48" rx="6"/>
+  <text x="580" y="398" text-anchor="middle">Root node</text>
+  <path class="edge" d="M640,388 H658 M640,412 H658"/>
+  <rect class="shape yellow" x="660" y="374" width="200" height="26" rx="4"/>
+  <text x="760" y="387" text-anchor="middle" class="mono">storeMsgsPerSubject</text>
+  <rect class="shape yellow" x="660" y="404" width="200" height="26" rx="4"/>
+  <text x="760" y="417" text-anchor="middle" class="mono">storeHealth</text>
+  <text x="690" y="452" text-anchor="middle" class="small muted">syncs upstream, so the cloud sees it</text>
+
+  <!-- floor -->
+  <rect class="shape red" x="520" y="464" width="340" height="40" rx="6"/>
+  <text x="690" y="477" text-anchor="middle">At 100 and still under pressure</text>
+  <text x="690" y="493" text-anchor="middle" class="small muted">stop lowering, report in storeHealth</text>
+  <rect class="shape blue" x="40" y="374" width="210" height="46" rx="6"/>
+  <text x="145" y="390" text-anchor="middle" class="bold">Startup</text>
+  <text x="145" y="407" text-anchor="middle" class="small muted">cap = lower of configured and point</text>
+  <path class="edge" d="M250,397 H300 V390" marker-end="url(#arrow)"/>
+  <rect class="shape blue" x="40" y="430" width="210" height="46" rx="6"/>
+  <text x="145" y="446" text-anchor="middle" class="bold">Point edited</text>
+  <text x="145" y="463" text-anchor="middle" class="small muted">cap = new value: raises or lowers</text>
+  <path class="edge" d="M250,453 H330 V390" marker-end="url(#arrow)"/>
+  <rect class="label-bg" x="336" y="432" width="132" height="16"/>
+  <text x="402" y="440" text-anchor="middle" class="small">the only way to raise</text>
+  <text x="40" y="512" class="small muted">The trimmer only lowers the cap. Editing the point, in the UI or from upstream, is how it goes back up.</text>
+
+  <!-- gauge: store size against the JetStream limit -->
+  <text x="40" y="534" class="small bold">Store size against the JetStream limit, for a limit of 18 GB</text>
+  <rect class="shape yellow" x="40" y="548" width="585" height="18"/>
+  <rect class="shape gray" x="625" y="548" width="78" height="18"/>
+  <text x="664" y="557" text-anchor="middle" class="small">hysteresis</text>
+  <rect class="shape red" x="703" y="548" width="117" height="18"/>
+  <text x="332" y="557" text-anchor="middle" class="small">normal</text>
+  <text x="761" y="557" text-anchor="middle" class="small">trim</text>
+  <path class="edge" d="M625,542 V572"/>
+  <path class="edge" d="M703,538 V572"/>
+  <path class="edge" d="M820,538 V572"/>
+  <text x="703" y="532" text-anchor="middle" class="small">85%: trimming starts (15.3 GB)</text>
+  <text x="620" y="582" text-anchor="end" class="small">75%: trimming stops (13.5 GB)</text>
+  <text x="860" y="582" text-anchor="end" class="small">100%: writes refused (18 GB)</text>
+</svg>

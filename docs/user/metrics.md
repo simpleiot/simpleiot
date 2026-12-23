@@ -6,6 +6,8 @@ application and system. SIOT can collect metrics for:
 - the system
 - the SIOT application
 - any named processes
+- the embedded NATS server
+- any application with a Prometheus endpoint
 
 For the named process, if there are multiple processes of the same name, then we
 add values for all processes found.
@@ -63,6 +65,28 @@ are numbered, as in `tmp451` and `tmp451_2`.
 ## Named Process Metrics
 
 ![proc-metrics](images/metrics-proc.png)
+
+## NATS Server Metrics
+
+A metrics node of type `natsServer` records the embedded NATS server's own
+statistics. The most useful is store use against its limit, which warns of a
+disk filling up before the store stops accepting writes (see
+[store health](../ref/reliability.md#store-health)).
+
+| Point type                         | Reading                                        |
+| ---------------------------------- | ---------------------------------------------- |
+| `metricNatsServerStoreBytes`       | bytes the JetStream store uses                 |
+| `metricNatsServerStoreMax`         | the store's limit in bytes                     |
+| `metricNatsServerAPIErrors`        | JetStream requests that returned an error      |
+| `metricNatsServerSlowConsumers`    | connections dropped for not keeping up         |
+| `metricNatsServerConnections`      | current connections                            |
+| `metricNatsServerStaleConnections` | connections dropped after missing pings        |
+| `metricNatsServerMsgs`             | messages, keyed `in` and `out`                 |
+| `metricNatsServerBytes`            | bytes of message traffic, keyed `in` and `out` |
+
+Every reading except store use, the limit, and connections is a total since the
+server started, so a rising value is what to watch. The node reports an error on
+an instance that runs without the embedded server (`--natsDisableServer`).
 
 ## Prometheus Metrics
 
@@ -235,6 +259,10 @@ nodes:
       period: 10
       type: process
   - metrics:
+      description: NATS
+      period: 60
+      type: natsServer
+  - metrics:
       counterDelta: true
       description: My App
       maxSeries: 200
@@ -246,9 +274,10 @@ nodes:
       uri: http://127.0.0.1:9100/metrics
 ```
 
-`type` is `system`, `app`, `process`, or `prometheus`, and `period` is how often
-readings are taken, in seconds. `name` is the process name to watch and applies
-to a process node; values for all processes of that name are added together.
+`type` is `system`, `app`, `process`, `natsServer`, or `prometheus`, and
+`period` is how often readings are taken, in seconds. `name` is the process name
+to watch and applies to a process node; values for all processes of that name
+are added together.
 
 `uri`, `prefix`, `counterDelta`, and `maxSeries` apply to a prometheus node.
 `uri` is the endpoint to scrape, `counterDelta` publishes the change in each

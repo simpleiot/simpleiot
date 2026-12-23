@@ -1,10 +1,12 @@
 package client_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
 	"github.com/simpleiot/simpleiot/server"
@@ -336,6 +338,77 @@ func TestSyncOfflineCatchup(t *testing.T) {
 		nodes, err := client.GetNodesType[client.Device](ncD, "all", rootD.ID)
 		return err == nil && len(nodes) > 0 && nodes[0].Description == "offline config"
 	})
+}
+
+// TestSyncPullRestarts covers a pull that stops while the connection stays
+// up, as after a network outage too short for the connection to notice:
+// the session restarts its pumps, and writes the upstream made in the
+// meantime still arrive. The pull is ended here by deleting its durable
+// consumer on the upstream.
+func TestSyncPullRestarts(t *testing.T) {
+	ncU, rootU, stopU, err := server.TestServer("2")
+	if err != nil {
+		t.Fatal("Error starting upstream test server: ", err)
+	}
+	defer stopU()
+
+	ncD, rootD, stopD, err := server.TestServer()
+	if err != nil {
+		t.Fatal("Error starting downstream test server: ", err)
+	}
+	defer stopD()
+
+	sync := client.Sync{
+		ID:          "sync-id",
+		Parent:      rootD.ID,
+		Description: "sync to up",
+		URI:         server.TestServerOptions2.NatsServer,
+	}
+	err = client.SendNodeType(ncD, sync, "test")
+	if err != nil {
+		t.Fatal("Error sending node: ", err)
+	}
+
+	setUp := func(desc string) {
+		t.Helper()
+		err := client.SendNodePoint(ncU, rootD.ID,
+			data.NewPointString(data.PointTypeDescription, "", desc), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	arrived := func(desc string) func() bool {
+		return func() bool {
+			nodes, err := client.GetNodesType[client.Device](ncD, "all", rootD.ID)
+			return err == nil && len(nodes) > 0 && nodes[0].Description == desc
+		}
+	}
+
+	waitFor(t, 10*time.Second, "device node not synced", func() bool {
+		nodes, err := client.GetNodes(ncU, "all", rootD.ID, "", false)
+		return err == nil && len(nodes) > 0
+	})
+	setUp("before")
+	waitFor(t, 10*time.Second, "first write not propagated downstream", arrived("before"))
+
+	fmt.Println("**** end the pull")
+	js, err := jetstream.New(ncU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	stream, err := js.Stream(ctx, fmt.Sprintf("inst_%v_%v", rootD.ID, rootU.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = stream.DeleteConsumer(ctx, "sync-"+rootD.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	setUp("after")
+	waitFor(t, 20*time.Second, "write after the pull ended not propagated downstream",
+		arrived("after"))
 }
 
 // TestSyncBytes verifies the sync node reports its upstream traffic and

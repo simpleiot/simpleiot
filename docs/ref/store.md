@@ -208,6 +208,41 @@ when it comes from the environment rather than the command line. To read it back
 from a running system instead, `nats stream info` reports the limit each stream
 was given.
 
+### Trimming when space runs short
+
+The store lowers per-subject history on its own when it runs short of space, so
+writes keep succeeding and the instance keeps running.
+
+![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
+
+- **When it starts:** every 15 seconds, and when a write is refused, the store
+  checks the bytes JetStream holds against its limit and the free space on the
+  disk. JetStream's limit is 75% of the free disk plus the store, set each time
+  the server starts. Trimming starts above 85% of that limit or below 10% free
+  disk.
+- **What it does:** it lowers the history of every stream, replicas included, by
+  25% a pass, until the store is below 75% of the limit and the disk is more
+  than 15% free. Each subject keeps its newest messages, so current state is
+  never lost, and subjects with less history than the cap are untouched.
+- **The floor:** history never goes below 100 messages per subject. If the store
+  is still short of space there, it stops and reports it in `storeHealth`. With
+  `--storeMaxMsgsPerSubject -1` (unlimited) the store cannot trim, and reports
+  that instead.
+- **What it keeps:** the lowered value is saved as the `storeMsgsPerSubject`
+  point on the root node, so it holds across a restart and shows upstream. The
+  store never raises it. To let history grow again after freeing space, edit or
+  clear the point; history never goes above `--storeMaxMsgsPerSubject`.
+
+Each step is logged:
+
+```
+STORE: trimming, store 1.8 MB of 2.1 MB: 2000 -> 1500 points per subject
+STORE: trimming done, store 1.3 MB of 2.1 MB: 266 points per subject
+```
+
+The store trims only when it runs an embedded NATS server, since that is where
+it can measure its space.
+
 ### Compression
 
 Streams are compressed with

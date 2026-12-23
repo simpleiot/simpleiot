@@ -13,6 +13,37 @@ synchronization design already protect, what running against an external or
 hosted NATS cluster would take, and what happens to points published while the
 application is stopped.
 
+## Store health
+
+All data goes through the JetStream store, so a store that cannot write is a
+silent failure: the web UI loads and current values may look right, while new
+values, history, and sync stop. The server checks the store every 30 seconds:
+
+- The embedded NATS server accepts connections, JetStream is enabled, and every
+  stream was recovered and has no write error. A full disk shows here as a write
+  error on a stream.
+- The store's last write succeeded. JetStream limits the store to 75% of the
+  disk space free when it starts, and at that limit it refuses writes while
+  reporting healthy, so the store tracks its own failed writes. After a failure
+  it writes a small probe message to the same stream on each check, and reports
+  healthy again once the probe succeeds. A healthy store is not probed, so the
+  check adds no writes.
+
+The result is the `storeHealth` point on the root device node: `ok`, or the
+error. The point is written when the state changes, and the web UI shows it as
+**Store** on the instance. It replicates upstream like any other point, but only
+while the store can still write it, so it reports a partial failure or a
+recovery. A store that cannot write at all is reported in the log.
+
+A failed check never stops the process, since a restart frees no space and the
+rest of the instance keeps working. The error is logged once, when it starts.
+After a write fails because the disk is full, NATS refuses further writes to
+that stream until it restarts, even once space has been freed, so the state then
+says to free space and restart siot.
+
+To see a disk filling up before it stops the store, add a metrics node of type
+`natsServer`; see [NATS server metrics](../user/metrics.md#nats-server-metrics).
+
 ## Point Metrics
 
 The fundamental operation of SimpleIoT is that it process `points`, which are

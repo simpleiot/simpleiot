@@ -554,22 +554,71 @@ func (ps *Points) LatestTime() time.Time {
 	return ret
 }
 
+// MaxMessageSize is the largest NATS message SIOT sends, the nats-server
+// default max_payload of 1 MB, which SIOT does not raise.
+const MaxMessageSize = 1024 * 1024
+
+// CheckMessageSize returns an error when an encoded message of n bytes is
+// larger than MaxMessageSize.
+func CheckMessageSize(n int) error {
+	if n > MaxMessageSize {
+		return fmt.Errorf("message of %d bytes is larger than the %d byte limit", n, MaxMessageSize)
+	}
+	return nil
+}
+
+// longField is the two-byte length that marks a long field: a field of
+// longField bytes or more is written as longField followed by its length as
+// four bytes. A shorter field keeps the two-byte length alone, so it encodes
+// the same as before long fields existed.
+const longField = 0xffff
+
+// encodeLength writes the length prefix of a field.
+func encodeLength(buf *bytes.Buffer, n int) {
+	l := make([]byte, 2, 6)
+	if n < longField {
+		binary.LittleEndian.PutUint16(l, uint16(n))
+	} else {
+		binary.LittleEndian.PutUint16(l, longField)
+		l = binary.LittleEndian.AppendUint32(l, uint32(n))
+	}
+	buf.Write(l)
+}
+
+// decodeLength reads the length prefix of a field at offset and returns the
+// length and the offset just past the prefix.
+func decodeLength(data []byte, off int) (int, int, error) {
+	if off+2 > len(data) {
+		return 0, off, fmt.Errorf("not enough data for length at offset %d", off)
+	}
+	l := int(binary.LittleEndian.Uint16(data[off : off+2]))
+	off += 2
+	if l < longField {
+		return l, off, nil
+	}
+	if off+4 > len(data) {
+		return 0, off, fmt.Errorf("not enough data for long length at offset %d", off)
+	}
+	l = int(binary.LittleEndian.Uint32(data[off : off+4]))
+	off += 4
+	if l > MaxMessageSize {
+		return 0, off, fmt.Errorf("field length %d is larger than the %d byte message limit", l, MaxMessageSize)
+	}
+	return l, off, nil
+}
+
 // encodeString writes a length-prefixed string to a buffer
 func encodeString(buf *bytes.Buffer, s string) {
-	b := []byte(s)
-	l := make([]byte, 2)
-	binary.LittleEndian.PutUint16(l, uint16(len(b)))
-	buf.Write(l)
-	buf.Write(b)
+	encodeLength(buf, len(s))
+	buf.WriteString(s)
 }
 
 // decodeString reads a length-prefixed string from data at offset, returns value and new offset
 func decodeString(data []byte, off int) (string, int, error) {
-	if off+2 > len(data) {
-		return "", off, fmt.Errorf("decodeString: not enough data for length at offset %d", off)
+	l, off, err := decodeLength(data, off)
+	if err != nil {
+		return "", off, fmt.Errorf("decodeString: %w", err)
 	}
-	l := int(binary.LittleEndian.Uint16(data[off : off+2]))
-	off += 2
 	if off+l > len(data) {
 		return "", off, fmt.Errorf("decodeString: not enough data for string at offset %d", off)
 	}
@@ -579,19 +628,16 @@ func decodeString(data []byte, off int) (string, int, error) {
 
 // encodeBytes writes length-prefixed bytes to a buffer
 func encodeBytes(buf *bytes.Buffer, b []byte) {
-	l := make([]byte, 2)
-	binary.LittleEndian.PutUint16(l, uint16(len(b)))
-	buf.Write(l)
+	encodeLength(buf, len(b))
 	buf.Write(b)
 }
 
 // decodeBytes reads length-prefixed bytes from data at offset
 func decodeBytes(data []byte, off int) ([]byte, int, error) {
-	if off+2 > len(data) {
-		return nil, off, fmt.Errorf("decodeBytes: not enough data for length at offset %d", off)
+	l, off, err := decodeLength(data, off)
+	if err != nil {
+		return nil, off, fmt.Errorf("decodeBytes: %w", err)
 	}
-	l := int(binary.LittleEndian.Uint16(data[off : off+2]))
-	off += 2
 	if off+l > len(data) {
 		return nil, off, fmt.Errorf("decodeBytes: not enough data at offset %d", off)
 	}

@@ -326,6 +326,11 @@ func (s *Server) Run() error {
 			Compression:       o.StoreCompression,
 		},
 	}
+	// the store can only measure its space on an embedded server
+	if s.natsServer != nil {
+		storeParams.StoreUsage = storeUsage(s.natsServer)
+		storeParams.DiskUsage = diskUsage(o.DataDir)
+	}
 
 	siotStore, err := store.NewStore(storeParams)
 
@@ -489,6 +494,70 @@ func (s *Server) Run() error {
 		close(cancelVersions)
 		logLS("LS: Shutdown: version reporting")
 	})
+
+	// ====================================
+	// Store health
+	// ====================================
+
+	cancelHealth := make(chan struct{})
+	storeWg.Add(1)
+	g.Add(func() error {
+		defer storeWg.Done()
+		err := siotStore.WaitStart(siotWaitCtx)
+		if err != nil {
+			logLS("LS: Exited: store health timeout waiting for store")
+			return err
+		}
+
+		rootNode, err := client.GetRootNode(s.nc)
+		if err != nil {
+			logLS("LS: Exited: store health")
+			return fmt.Errorf("error getting root node for store health: %w", err)
+		}
+
+		h := &healthMonitor{
+			period: healthPeriodDefault,
+			checks: []func() error{siotStore.WriteHealth, siotStore.TrimHealth},
+			report: func(state string) error {
+				return client.SendNodePoint(s.nc, rootNode.ID,
+					data.NewPointString(data.PointTypeStoreHealth, "", state), true)
+			},
+		}
+		if p, ok := rootNode.Points.Find(data.PointTypeStoreHealth, ""); ok {
+			h.last = p.Txt()
+		}
+		if s.natsServer != nil {
+			h.checks = append([]func() error{natsHealth(s.natsServer)}, h.checks...)
+		}
+
+		err = h.run(cancelHealth)
+		logLS("LS: Exited: store health")
+		return err
+	}, func(_ error) {
+		close(cancelHealth)
+		logLS("LS: Shutdown: store health")
+	})
+
+	// ====================================
+	// NATS server statistics
+	// ====================================
+
+	if s.natsServer != nil {
+		statsSub, err := serveNatsStats(s.nc, s.natsServer)
+		if err != nil {
+			return fmt.Errorf("error serving NATS statistics: %w", err)
+		}
+		cancelStats := make(chan struct{})
+		g.Add(func() error {
+			<-cancelStats
+			logLS("LS: Exited: NATS statistics")
+			return nil
+		}, func(_ error) {
+			_ = statsSub.Unsubscribe()
+			close(cancelStats)
+			logLS("LS: Shutdown: NATS statistics")
+		})
+	}
 
 	// ====================================
 	// Build in clients manager

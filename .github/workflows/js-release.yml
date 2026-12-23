@@ -1,0 +1,58 @@
+name: JavaScript release
+
+# Stages the simpleiot-js package in js/simpleiot-js on npm when a
+# js-v<version> tag is pushed, and a maintainer approves it on npmjs.com with
+# 2FA to release it. npm trusts this workflow through trusted publishing, so
+# no token is stored: configure the package on npmjs.com with this
+# repository, the workflow file js-release.yml, and the environment npm, and
+# leave npm publish unchecked so the workflow can only stage.
+
+on:
+  push:
+    tags:
+      - "js-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Test and stage
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        working-directory: js/simpleiot-js
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+
+      # staged publishing needs npm 11.15.0 or later
+      - name: Update npm
+        run: npm install -g npm@^11.15.0
+
+      - name: Check the tag matches the package version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "js-v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          }
+
+      - name: Test
+        run: |
+          npm ci
+          npm run lint
+          npm test
+
+      - name: Stage
+        run: npm stage publish

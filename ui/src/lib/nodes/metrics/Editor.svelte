@@ -54,6 +54,14 @@
 		count: { desc: descKey("Proc Count"), vf: toWhole },
 		host: { desc: descKey("Host"), vf: toText },
 		hostBootTime: { desc: descS("Host Boot Time"), vf: toTime },
+		metricNatsServerAPIErrors: { desc: descS("JetStream API Errors"), vf: toWhole },
+		metricNatsServerBytes: { desc: descKey("NATS MiB"), vf: toMiB },
+		metricNatsServerConnections: { desc: descS("NATS Connections"), vf: toWhole },
+		metricNatsServerMsgs: { desc: descKey("NATS Messages"), vf: toWhole },
+		metricNatsServerSlowConsumers: { desc: descS("Slow Consumers"), vf: toWhole },
+		metricNatsServerStaleConnections: { desc: descS("Stale Connections"), vf: toWhole },
+		metricNatsServerStoreBytes: { desc: descS("Store MiB"), vf: toMiB },
+		metricNatsServerStoreMax: { desc: descS("Store Limit MiB"), vf: toMiB },
 		metricSysCPUPercent: { desc: descS("Sys CPU %"), vf: toPercent },
 		metricSysCPUFreq: { desc: descKey("CPU MHz"), vf: toWhole },
 		metricSysCoolingState: { desc: descKey("Cooling State"), vf: toWhole },
@@ -90,6 +98,7 @@
 			[PointValue.App, "this application"],
 			[PointValue.Process, "named process"],
 			[PointValue.Prometheus, "prometheus"],
+			[PointValue.NatsServer, "NATS server"],
 			// modern systems have so many processes (1000's) and we need to
 			// better be able to handle this point load for repeated points,
 			// so all processes is left out for now

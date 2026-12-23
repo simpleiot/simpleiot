@@ -42,10 +42,13 @@ layout, retention, and history.
 Point data uses a compact binary encoding (see `data/point.go`), and a node
 reply is a frame built from it (see `EncodeNodes` in `data/node.go`): a version
 byte, an error string, a node count, then each node as id, type, parent, points,
-and edge points. Strings carry a two-byte length, integers are little endian,
-and a frame holds at most 10,000 nodes. Protocol buffers remain only where a
-specification requires them (Sparkplug B) and for file transfer. Each node point
-is sent as a single NATS message with `type` and `key` encoded in the subject.
+and edge points. Strings and point data carry a two-byte length, or `0xffff` and
+then a four-byte length for a field of 65,535 bytes or more. Integers are little
+endian, and a frame holds at most 10,000 nodes. A message, and so any one field,
+is at most 1 MB, the NATS `max_payload` SIOT runs with. Protocol buffers remain
+only where a specification requires them (Sparkplug B) and for file transfer.
+Each node point is sent as a single NATS message with `type` and `key` encoded
+in the subject.
 
 Because the type and key become subject tokens, they may not contain a period,
 whitespace, or the NATS wildcards `*` and `>`. Listeners read the node ID and

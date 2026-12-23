@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -108,6 +109,18 @@ type DbJetStream struct {
 	heldMu    sync.Mutex
 	held      map[string]map[string]heldReplica
 	heldCount int
+
+	// health tracks failed writes; see WriteHealth
+	health writeHealth
+
+	// msgCap is the per-subject history in effect when it is below the
+	// configured value, 0 otherwise. The trimmer lowers it when space
+	// runs short, and the storeMsgsPerSubject root point sets it (see
+	// trim.go).
+	msgCap atomic.Int64
+	// trimKick asks the trimmer for a pass now, after a write was refused
+	// for lack of space
+	trimKick chan struct{}
 }
 
 // streamName returns the stream name for a (boundary, origin) pair.
@@ -198,6 +211,7 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		localPoints: make(map[string]bool),
 		streams:     make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
+		trimKick:    make(chan struct{}, 1),
 	}
 
 	log.Println("STORE: retention:", db.retentionDescription())
@@ -224,6 +238,10 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 			return nil, fmt.Errorf("error initializing root node: %v", err)
 		}
 	}
+
+	// before any stream is created or updated, so streams keep a cap
+	// lowered before a restart
+	db.initMsgCap()
 
 	if len(db.meta.JWTKey) == 0 {
 		err = db.initJwtKey()
@@ -392,11 +410,20 @@ func (db *DbJetStream) compressionDescription() string {
 }
 
 // maxMsgsForStream resolves the per-subject retention limit for a
-// stream by name. Every stream currently gets the instance default;
-// Stage 3 adds per-boundary and per-replica overrides here (a hub
-// keeps long history on replicas while a device keeps a short local
-// buffer).
+// stream by name. Every stream gets the same limit, so history is the
+// same depth everywhere: the configured value, or the lower cap the
+// trimmer or the storeMsgsPerSubject point has set.
 func (db *DbJetStream) maxMsgsForStream(_ string) int64 {
+	configured := db.configuredMaxMsgs()
+	if c := db.msgCap.Load(); c > 0 && (configured == 0 || c < configured) {
+		return c
+	}
+	return configured
+}
+
+// configuredMaxMsgs resolves the configured per-subject limit; 0 means
+// unlimited.
+func (db *DbJetStream) configuredMaxMsgs() int64 {
 	switch {
 	case db.cfg.MaxMsgsPerSubject > 0:
 		return db.cfg.MaxMsgsPerSubject
@@ -524,7 +551,7 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 		encoded := pts.Encode()
 		for _, b := range targets {
 			subject := nodePointSubject(b, origin, id, pIn.Type, pIn.Key)
-			_, err = db.js.Publish(ctx, subject, encoded)
+			err = db.publish(ctx, subject, encoded)
 			if err != nil {
 				return fmt.Errorf("error publishing point to %v: %v", subject, err)
 			}
@@ -545,6 +572,15 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 // into the stream for each other device in the parent's delivery set, so
 // a node's subtree reaches every device the node does.
 func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) error {
+	// an unkeyed point is "" from a writer and "0" in the store; spell it
+	// one way before any comparison, or a stored point and the incoming
+	// point that replaces it look different and the edge keeps both
+	points = append(data.Points{}, points...)
+	for i := range points {
+		if points[i].Key == "" {
+			points[i].Key = "0"
+		}
+	}
 	points.Collapse()
 
 	if nodeID == parentID {
@@ -625,6 +661,9 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	}
 	if existing != nil {
 		dbPoints, _ = data.DecodePoints(existing.Data)
+		// an edge written before keys were spelled one way can hold
+		// several points of a type; keep the newest of each
+		dbPoints.Collapse()
 	}
 
 	// Merge: newer timestamps win
@@ -632,29 +671,6 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	for _, pIn := range edgePoints {
 		if pIn.Time.IsZero() {
 			pIn.Time = time.Now()
-		}
-		if pIn.Key == "" {
-			pIn.Key = "0"
-		}
-
-		// an edge holds one point per type and key, so a repeat in the
-		// incoming set replaces what was written for it rather than
-		// being stored beside it
-		dup := -1
-
-		for i, pW := range writePoints {
-			if pW.Type == pIn.Type && pW.Key == pIn.Key {
-				dup = i
-				break
-			}
-		}
-
-		if dup >= 0 {
-			if !writePoints[dup].Time.After(pIn.Time) {
-				writePoints[dup] = pIn
-			}
-
-			continue
 		}
 
 		found := false
@@ -708,7 +724,7 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 	encoded := writePoints.Encode()
 	for _, b := range targets {
 		subject := edgePointSubject(b, origin, parentID, nodeID)
-		_, err = db.js.Publish(ctx, subject, encoded)
+		err = db.publish(ctx, subject, encoded)
 		if err != nil {
 			return fmt.Errorf("error publishing edge points to %v: %v", subject, err)
 		}
@@ -826,7 +842,7 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 			for _, p := range pts {
 				subject := nodePointSubject(b, origin, nodeID, p.Type, p.Key)
 				one := data.Points{p}
-				_, err := db.js.Publish(ctx, subject, one.Encode())
+				err := db.publish(ctx, subject, one.Encode())
 				if err != nil {
 					return fmt.Errorf("error republishing %v: %v", subject, err)
 				}
@@ -836,7 +852,7 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 			// or not
 			for _, e := range children {
 				subject := edgePointSubject(b, origin, nodeID, e.Down)
-				_, err := db.js.Publish(ctx, subject, e.Points.Encode())
+				err := db.publish(ctx, subject, e.Points.Encode())
 				if err != nil {
 					return fmt.Errorf("error republishing %v: %v", subject, err)
 				}

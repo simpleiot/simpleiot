@@ -48,26 +48,26 @@ with its point types, value forms, and enumerations. Read it before writing
 anything — point types are exact strings, and a wrong one is accepted silently
 as a point nothing reads.
 
-| Node type                                       | Doc                             |
-| ----------------------------------------------- | ------------------------------- |
-| `browser`                                       | `docs/user/browser.md`          |
-| `canBus`                                        | `docs/user/can.md`              |
+| Node type                                       | Doc                                  |
+| ----------------------------------------------- | ------------------------------------ |
+| `browser`                                       | `docs/user/browser.md`               |
+| `canBus`                                        | `docs/user/can.md`                   |
 | `dashboard`, `widget`, `link`                   | section 8, `docs/user/dashboards.md` |
-| `db`                                            | `docs/user/database.md`         |
-| `file`                                          | `docs/user/file.md`             |
-| `gps`                                           | `docs/user/gps.md`              |
-| `group`, `user`                                 | `docs/user/users-groups.md`     |
-| `metrics`                                       | `docs/user/metrics.md`          |
-| `modbus`, `modbusIo`                            | `docs/user/modbus.md`           |
-| `msgService`                                    | `docs/user/messaging.md`        |
-| `oneWire`, `oneWireIO`                          | `docs/user/onewire.md`          |
-| `particle`                                      | `docs/user/particle.md`         |
-| `rule`, `condition`, `action`, `actionInactive` | `docs/user/rules.md`            |
-| `serialDev`                                     | `docs/user/mcu.md`              |
-| `shelly`, `shellyIo`                            | `docs/user/shelly.md`           |
-| `signalGenerator`                               | `docs/user/signal-generator.md` |
-| `sync`                                          | `docs/user/sync.md`             |
-| `update`                                        | `docs/user/update.md`           |
+| `db`                                            | `docs/user/database.md`              |
+| `file`                                          | `docs/user/file.md`                  |
+| `gps`                                           | `docs/user/gps.md`                   |
+| `group`, `user`                                 | `docs/user/users-groups.md`          |
+| `metrics`                                       | `docs/user/metrics.md`               |
+| `modbus`, `modbusIo`                            | `docs/user/modbus.md`                |
+| `msgService`                                    | `docs/user/messaging.md`             |
+| `oneWire`, `oneWireIO`                          | `docs/user/onewire.md`               |
+| `particle`                                      | `docs/user/particle.md`              |
+| `rule`, `condition`, `action`, `actionInactive` | `docs/user/rules.md`                 |
+| `serialDev`                                     | `docs/user/mcu.md`                   |
+| `shelly`, `shellyIo`                            | `docs/user/shelly.md`                |
+| `signalGenerator`                               | `docs/user/signal-generator.md`      |
+| `sync`                                          | `docs/user/sync.md`                  |
+| `update`                                        | `docs/user/update.md`                |
 
 `docs/user/configuration.md` is the reference for the format itself.
 
@@ -119,8 +119,8 @@ What decides the outcome:
   entry. Entries apply in order, so a `parent` naming a node the same file
   creates has to come after it.
 - **A `nodeID` point names its target by description** too, and resolves after
-  the whole file is read, so it may point forward. Widget bindings and link
-  ends resolve the same way.
+  the whole file is read, so it may point forward. Widget bindings and link ends
+  resolve the same way.
 - **Edge points go under `edgePoints`** — a user's `role` is the one in common
   use.
 - **An entry with no description matches the single node of its type**, which is
@@ -179,11 +179,11 @@ Where the files go:
 - Files uploaded through the UI are `file` nodes under the `provisioning` node
   and are layered on top of the ones on disk.
 
-A file is applied when its contents change, and so is every file after it, so
-a later file that overrides a point keeps the override. A value edited in the
-UI is left alone until the file describing it, or one before it, changes. Check the `provisioning`
-node afterwards: each file gets a `provisioningFile` child carrying its name,
-the checksum applied, and the last error.
+A file is applied when its contents change, and so is every file after it, so a
+later file that overrides a point keeps the override. A value edited in the UI
+is left alone until the file describing it, or one before it, changes. Check the
+`provisioning` node afterwards: each file gets a `provisioningFile` child
+carrying its name, the checksum applied, and the last error.
 
 ## 4. Verify
 
@@ -225,11 +225,11 @@ Order the rounds so each one shows something:
    without a point that changes, so give every reading a generator from the
    start (`signalType` sine, triangle, or random walk; `sampleRate` 1 is one
    sample a second).
-2. **One dashboard with a few widgets**, applied and screenshotted, so the
-   user sees the shape before it is filled in.
+2. **One dashboard with a few widgets**, applied and screenshotted, so the user
+   sees the shape before it is filled in.
 3. **The rest of the widgets, links, and drawings**, a dashboard at a time.
-4. **Rules that make the switches do something**: a rule whose condition is
-   the switch and whose action starts a generator or sets a variable.
+4. **Rules that make the switches do something**: a rule whose condition is the
+   switch and whose action starts a generator or sets a variable.
    `testdata/dashboard-demo.yaml` has the pattern for a pump switch that starts
    the flow signal and opens a valve, and for an alarm that asks to be
    acknowledged. All of a rule's conditions must hold, so "any switch on" is a
@@ -254,8 +254,8 @@ worked; five widgets, not fifty.
 
 `scripts/shot.mjs` signs in, opens a dashboard by its description from the
 dashboard list, waits for values, and saves a PNG. It also prints the widgets
-drawn dead and the state of every bound element in a drawing, so a binding
-that found nothing is in the output as well as in the picture.
+drawn dead and the state of every bound element in a drawing, so a binding that
+found nothing is in the output as well as in the picture.
 
 ```bash
 node .claude/skills/siot-build/scripts/shot.mjs --dash "Supply pump" --out shot.png
@@ -317,40 +317,40 @@ dashboard looks. Keyed points are YAML mappings.
 
 The components, their bindings, and their options:
 
-| Component   | Host   | Bindings           | Options                                            | Ports                           |
-| ----------- | ------ | ------------------ | -------------------------------------------------- | ------------------------------- |
-| `value`     | both   | `value`            | `decimals`, `unit`, `multiplier`, `confirm`        |                                 |
-| `gauge`     | both   | `value`            | `min`, `max`, `unit`, `decimals`, `multiplier`     |                                 |
-| `status`    | both   | `value`            | `on`, `off`, `confirm`                             |                                 |
-| `trend`     | both   | `value`            | `window`, `min`, `max`, `unit`, `multiplier`       |                                 |
-| `tank`      | canvas | `level`, `temp`    |                                                    | `in` up, `out` down, `left`     |
-| `pump`      | canvas | `running`, `speed` |                                                    | `suction` left, `discharge` up  |
-| `valve`     | canvas | `open`             |                                                    | `in` left, `out` right          |
-| `svg`       | both   | `svg` + the drawing's own | `confirm`                                   | from `data-siot-port` elements  |
-| `dashboard` | both   | `dashboard`        |                                                    |                                 |
+| Component   | Host   | Bindings                  | Options                                        | Ports                          |
+| ----------- | ------ | ------------------------- | ---------------------------------------------- | ------------------------------ |
+| `value`     | both   | `value`                   | `decimals`, `unit`, `multiplier`, `confirm`    |                                |
+| `gauge`     | both   | `value`                   | `min`, `max`, `unit`, `decimals`, `multiplier` |                                |
+| `status`    | both   | `value`                   | `on`, `off`, `confirm`                         |                                |
+| `trend`     | both   | `value`                   | `window`, `min`, `max`, `unit`, `multiplier`   |                                |
+| `tank`      | canvas | `level`, `temp`           |                                                | `in` up, `out` down, `left`    |
+| `pump`      | canvas | `running`, `speed`        |                                                | `suction` left, `discharge` up |
+| `valve`     | canvas | `open`                    |                                                | `in` left, `out` right         |
+| `svg`       | both   | `svg` + the drawing's own | `confirm`                                      | from `data-siot-port` elements |
+| `dashboard` | both   | `dashboard`               |                                                |                                |
 
-Every widget also takes `scale`, and `control: "off"` makes a control show
-only. A `status` on an on/off variable is a switch and a `value` on a number or
-text variable is a setting; `confirm: "on"` asks before sending.
+Every widget also takes `scale`, and `control: "off"` makes a control show only.
+A `status` on an on/off variable is a switch and a `value` on a number or text
+variable is a setting; `confirm: "on"` asks before sending.
 
 Other points worth knowing, all in `docs/user/dashboards.md`:
 
 - **Relative bindings**: `bindPath: { value: variable/Pump enable }` names a
   path from the dashboard's parent, so a dashboard mirrored under several
-  devices shows each device's own nodes. A mirror in a file is the `mirror:`
-  key under the second parent naming the dashboard by description.
-- **Drawings**: an `svg` widget binds `svg` to a `file` node whose `data` is
-  the SVG, written inline in the file as a block scalar. The drawing declares
-  its bindings with `data-siot-bind`; `data-siot-text`, `translate`, `rotate`,
-  `level`, `bands`, `toggle`, `set`, and `port` do the rest, and the drawing's own CSS styles
-  `data-siot-state`, which is `on` for any value that is not zero, so a numeric
-  binding can show an element while a signal runs. A CSS animation on
-  `[data-siot-state="on"]` is how a wheel or an impeller spins.
+  devices shows each device's own nodes. A mirror in a file is the `mirror:` key
+  under the second parent naming the dashboard by description.
+- **Drawings**: an `svg` widget binds `svg` to a `file` node whose `data` is the
+  SVG, written inline in the file as a block scalar. The drawing declares its
+  bindings with `data-siot-bind`; `data-siot-text`, `translate`, `rotate`,
+  `level`, `bands`, `toggle`, `set`, and `port` do the rest, and the drawing's
+  own CSS styles `data-siot-state`, which is `on` for any value that is not
+  zero, so a numeric binding can show an element while a signal runs. A CSS
+  animation on `[data-siot-state="on"]` is how a wheel or an impeller spins.
   `testdata/custom-widget-demo.yaml` has a lamp, a dial, a vessel, a start and
   stop panel, and a pump to copy from.
 - **A drawing's styles are global.** The widget injects the SVG inline, so a
-  `<style>` block inside it applies to the whole page, not just the drawing.
-  A class name the UI also uses, such as `.frame`, `.body`, `.content`, or
+  `<style>` block inside it applies to the whole page, not just the drawing. A
+  class name the UI also uses, such as `.frame`, `.body`, `.content`, or
   `.label`, restyles the dashboard around it, and an inherited property like
   `stroke` or `font-weight` then flows into every other widget's SVG: a
   `.frame { stroke: ... }` rule outlines the text in every gauge on the canvas.
@@ -362,20 +362,20 @@ Other points worth knowing, all in `docs/user/dashboards.md`:
 
 ## 9. Pitfalls
 
-| Symptom                                              | Cause                                                                                        |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A second node appears beside the first               | The description no longer matches, usually because one side was renamed                      |
-| `2 nodes here match "..."`                           | Two nodes share a parent and a description; make them distinct                               |
-| `is a group node here and a modbus node in the file` | The description names a node of another type; delete it first if the type is meant to change |
-| A text setting reads as empty                        | The value was written bare and became numeric — quote it                                     |
-| `this looks like the old export format`              | The file names its type in a `type:` field; re-export to get the current one                 |
-| A user is not found                                  | A user is matched by `email`, or by name when there is no email                              |
-| A provisioning file was edited but nothing changed   | Provisioning applies on a content change; check the checksum on the `provisioningFile` node  |
-| A widget is drawn dead                               | Its binding found nothing: a description that does not match, a path that reaches nothing, or a node later in the file; `shot.mjs` prints them |
-| A widget shows nothing or the wrong label            | Its description equals the bound node's; bindings resolve by description across the tree, so name the widget "Pump" and the variable "Pump enable" |
-| A reading never changes                              | A variable holds its value; a reading that should drift needs a `signalGenerator`, and a switch that should do something needs a rule |
-| A widget jumps back after the user dragged it        | The UI and the file both write positions; pull the layout into the file with `./siot export` before the next round, or edit layout in one place only |
-| Text in every gauge or widget looks smeared or outlined | A drawing's `<style>` is global, and one of its class names matches a UI class; prefix the drawing's classes (section 8) |
+| Symptom                                                       | Cause                                                                                                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A second node appears beside the first                        | The description no longer matches, usually because one side was renamed                                                                               |
+| `2 nodes here match "..."`                                    | Two nodes share a parent and a description; make them distinct                                                                                        |
+| `is a group node here and a modbus node in the file`          | The description names a node of another type; delete it first if the type is meant to change                                                          |
+| A text setting reads as empty                                 | The value was written bare and became numeric — quote it                                                                                              |
+| `this looks like the old export format`                       | The file names its type in a `type:` field; re-export to get the current one                                                                          |
+| A user is not found                                           | A user is matched by `email`, or by name when there is no email                                                                                       |
+| A provisioning file was edited but nothing changed            | Provisioning applies on a content change; check the checksum on the `provisioningFile` node                                                           |
+| A widget is drawn dead                                        | Its binding found nothing: a description that does not match, a path that reaches nothing, or a node later in the file; `shot.mjs` prints them        |
+| A widget shows nothing or the wrong label                     | Its description equals the bound node's; bindings resolve by description across the tree, so name the widget "Pump" and the variable "Pump enable"    |
+| A reading never changes                                       | A variable holds its value; a reading that should drift needs a `signalGenerator`, and a switch that should do something needs a rule                 |
+| A widget jumps back after the user dragged it                 | The UI and the file both write positions; pull the layout into the file with `./siot export` before the next round, or edit layout in one place only  |
+| Text in every gauge or widget looks smeared or outlined       | A drawing's `<style>` is global, and one of its class names matches a UI class; prefix the drawing's classes (section 8)                              |
 | `2 nodes have the description "..."` on a binding or `nodeID` | A widget or other node shares its description with the node it binds to; bindings resolve by description across the whole tree, so rename one of them |
 
 Canvas sizes: a canvas of 600 by 270 fills a tile six columns by four rows on a
@@ -391,6 +391,6 @@ repo.
 When the user is happy: make sure the file applies cleanly to a fresh instance
 (`-dryRun` shows only `create` lines against an empty tree), put a comment at
 the top saying what it builds and how to load it, and, for a file in
-`testdata/`, mention it in `docs/user/dashboards.md` under "A demo". A demo
-that shows a new feature gets a changelog line; one that only exercises
-existing ones does not.
+`testdata/`, mention it in `docs/user/dashboards.md` under "A demo". A demo that
+shows a new feature gets a changelog line; one that only exercises existing ones
+does not.

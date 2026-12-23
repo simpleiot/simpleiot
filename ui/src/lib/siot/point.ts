@@ -177,6 +177,7 @@ export function sorted(points: readonly Point[]): Point[] {
 // not worth listing with a node's other points.
 const specialPoints: readonly string[] = [
 	PointType.Description,
+	PointType.StoreHealth,
 	PointType.StoreMetrics,
 	PointType.StoreMetricsPeriod,
 	PointType.VersionHW,

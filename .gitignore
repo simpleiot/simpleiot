@@ -26,7 +26,6 @@ local.sh
 *.sublime-project
 *.sublime-workspace
 .aider*
-/jetstream
 /test-edge
 device.nkey
 *.nkey
@@ -35,3 +34,5 @@ device.nkey
 /ui/.svelte-kit
 /ui/test-results
 /ui/playwright-report
+/python/jetstream
+

@@ -16,10 +16,10 @@ If the `Binary` option is selected, the data is base64 encoded before it is
 transmitted and stored.
 
 **Edit contents** opens a text file in a code editor with line numbers and
-highlighting picked from the file name, so a drawing, a YAML configuration, or
-a JSON file can be changed in place. The changes are saved with the node, and
-the size and hash follow. A file can also be written from scratch: add a file
-node, give it a name with the right extension, and type the contents.
+highlighting picked from the file name, so a drawing, a YAML configuration, or a
+JSON file can be changed in place. The changes are saved with the node, and the
+size and hash follow. A file can also be written from scratch: add a file node,
+give it a name with the right extension, and type the contents.
 
 A file that holds an image (a PNG, JPEG, GIF, or WebP uploaded as binary, or an
 SVG) is shown in the node's settings. An SVG with

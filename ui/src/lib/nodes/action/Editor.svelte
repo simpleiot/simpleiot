@@ -110,13 +110,14 @@
 		{/if}
 	{/if}
 	{#if actionPlayAudio}
-		<TextInput type={PointType.Device} label="Device" />
-		<NumberInput type={PointType.Channel} label="Channel" />
+		<TextInput type={PointType.Device} label="ALSA device" placeholder="default" />
+		<NumberInput type={PointType.Channel} label="Channel (0 all, 1 left, 2 right)" />
 		<TextInput
 			type={PointType.FilePath}
-			label="Wav file path"
+			label="Audio file path"
 			placeholder="/absolute/path/to/sound.wav"
 		/>
+		<CheckboxInput type={PointType.Loop} label="Repeat while the rule stays in this state" />
 	{/if}
 	<CheckboxInput type={PointType.Disabled} label="Disabled" />
 	<KeyValueInput type={PointType.Tag} label="Tags" buttonLabel="Add Tag" />

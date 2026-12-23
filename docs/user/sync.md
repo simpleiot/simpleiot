@@ -29,8 +29,8 @@ authentication.
 Typically, `wss` are simplest for servers that are fronted by a web server like
 Caddy that has TLS certs. A `tls` connection to the NATS port needs the upstream
 to have a certificate of its own, which `SIOT_NATS_TLS_DOMAIN` obtains; see the
-[configuration page](configuration.md). For internal connections, `nats` or
-`ws` connections are typically used.
+[configuration page](configuration.md). For internal connections, `nats` or `ws`
+connections are typically used.
 
 Occasionally, you might also have edge devices on networks where NATS outgoing
 connections on port 4222 are blocked. In this case, it's handy to be able to use
@@ -82,6 +82,11 @@ On reconnect:
 
 Configuration written upstream while a device is offline, or before it has ever
 connected, waits and is delivered on the next connect.
+
+Replication in either direction can also stop while the connection stays up, for
+example after a network outage too short for the connection to notice. The sync
+client logs it and restarts replication five seconds later, resuming where it
+left off.
 
 How long a device can be offline and still catch up in full depends on how much
 history the store keeps. The default is 20,000 points per value, which is

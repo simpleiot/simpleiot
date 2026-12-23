@@ -5,6 +5,10 @@ format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- **Points can hold more than 64 KB.** A point's text or data can be up to 1 MB,
+  and `encode_points` raises `ValueError` when the points encode to more than
+  that. Needs a server with the same change.
+
 ## [0.1.0]
 
 - **First release.** Connect with the shared token, read and write nodes and

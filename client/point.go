@@ -65,6 +65,9 @@ func SendPoints(nc *nats.Conn, baseSubject string, points data.Points, ack bool)
 		subject := baseSubject + "." + typ + "." + key
 		pts := data.Points{p}
 		d := pts.Encode()
+		if err := data.CheckMessageSize(len(d)); err != nil {
+			return fmt.Errorf("point %v.%v: %w", typ, key, err)
+		}
 
 		if ack {
 			msg, err := nc.Request(subject, d, pointAckTimeout)
@@ -93,6 +96,9 @@ func SendPointsBatch(nc *nats.Conn, subject string, points data.Points, ack bool
 		}
 	}
 	d := points.Encode()
+	if err := data.CheckMessageSize(len(d)); err != nil {
+		return err
+	}
 
 	if ack {
 		msg, err := nc.Request(subject, d, pointAckTimeout)

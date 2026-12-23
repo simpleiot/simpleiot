@@ -122,12 +122,12 @@ Ideas worth borrowing:
   server confirms it is unchanged instead of resending. The UI refetches
   everything on screen after a reconnect or when a hidden tab is shown; a hash
   per fetched subtree would let the store answer "unchanged".
-- **Shadow traffic.** Run the new path alongside the old and discard its
-  output before switching users over. Relevant to any future change of the
-  browser path.
-- **Snapshots everywhere, deltas only at the wire.** Points are deltas by
-  nature and the fetch-after-gap rule is the snapshot, so the principle is
-  already in place.
+- **Shadow traffic.** Run the new path alongside the old and discard its output
+  before switching users over. Relevant to any future change of the browser
+  path.
+- **Snapshots everywhere, deltas only at the wire.** Points are deltas by nature
+  and the fetch-after-gap rule is the snapshot, so the principle is already in
+  place.
 
 ### Couch/pouchdb
 

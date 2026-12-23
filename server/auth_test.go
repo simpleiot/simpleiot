@@ -47,7 +47,7 @@ func TestDevicePermissions(t *testing.T) {
 
 	// nothing a device must never touch is in the list
 	for _, s := range p.Publish.Allow {
-		for _, bad := range []string{"p.", "up.", "auth.", "admin.", "inst.Y", "snap.Y", "snap.X.R", "$JS.API.STREAM.LIST", "$JS.API.STREAM.NAMES", "$JS.API.STREAM.CREATE"} {
+		for _, bad := range []string{"p.", "up.", "auth.", "admin.", "server.", "inst.Y", "snap.Y", "snap.X.R", "$JS.API.STREAM.LIST", "$JS.API.STREAM.NAMES", "$JS.API.STREAM.CREATE"} {
 			if len(s) >= len(bad) && s[:len(bad)] == bad {
 				t.Errorf("publish allow includes %v", s)
 			}
@@ -359,7 +359,7 @@ func TestUserPermissions(t *testing.T) {
 	}
 
 	for _, s := range append(p.Publish.Allow, p.Subscribe.Allow...) {
-		for _, bad := range []string{"p.", "nodes.", "ep.", "$JS.", "auth.user", "admin.", "_INBOX."} {
+		for _, bad := range []string{"p.", "nodes.", "ep.", "$JS.", "auth.user", "admin.", "server.", "_INBOX."} {
 			if strings.HasPrefix(s, bad) {
 				t.Errorf("permission set includes %v", s)
 			}
