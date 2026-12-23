@@ -205,6 +205,8 @@ export const PointType = {
 	StoreMetrics: "storeMetrics",
 	StoreMetricsPeriod: "storeMetricsPeriod",
 	StoreMsgsPerSubject: "storeMsgsPerSubject",
+	StoreStartLoad: "storeStartLoad",
+	StoreStartNats: "storeStartNats",
 	Switch: "switch",
 	SwitchSet: "switchSet",
 	SyncCount: "syncCount",

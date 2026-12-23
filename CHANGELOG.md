@@ -11,6 +11,25 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Added
+
+- **Each start records how long it took.** The `storeStartNats` and
+  `storeStartLoad` points on the root node, and the log, give the time NATS took
+  to open the store and the time SIOT took to load current values. See
+  [start-up times](docs/ref/store.md#start-up-times).
+
+### Changed
+
+- **The `natsServer` metrics report the store's size on disk in place of its
+  limit.** `metricNatsServerStoreDisk` replaces `metricNatsServerStoreMax`, and
+  `metricNatsServerStoreBytes` is the size before compression.
+
+### Fixed
+
+- **Trimming no longer starts on a store that has room.** JetStream counts
+  messages before compression, so a compressed store appeared nearly full while
+  most of the disk was free. The store now trims on free disk space alone.
+
 ## [0.37.0] - 2026-12-23
 
 ### Added

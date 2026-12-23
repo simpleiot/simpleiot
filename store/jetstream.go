@@ -110,6 +110,9 @@ type DbJetStream struct {
 	held      map[string]map[string]heldReplica
 	heldCount int
 
+	// startLoad is how long loading current values took at start-up
+	startLoad time.Duration
+
 	// health tracks failed writes; see WriteHealth
 	health writeHealth
 
@@ -227,10 +230,14 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 	// stream's subject tips into the edge and point caches before
 	// serving anything, so the caches are the read path and a partial
 	// entry can never be trusted
-	err = db.loadAllStreams()
+	loadStart := time.Now()
+	streams, subjects, err := db.loadAllStreams()
 	if err != nil {
 		return nil, fmt.Errorf("error loading streams: %v", err)
 	}
+	db.startLoad = time.Since(loadStart)
+	log.Printf("STORE: loaded current values in %v: %v streams, %v subjects",
+		db.startLoad.Round(time.Millisecond), streams, subjects)
 
 	if db.meta.RootID == "" {
 		db.meta.RootID, err = db.initRoot(rootID)
@@ -908,8 +915,20 @@ func (db *DbJetStream) purgeNodeSubjects(nodeID string, boundaries []string) err
 	return nil
 }
 
-func (db *DbJetStream) loadAllStreams() error {
+// loadAllStreams loads the current values of every boundary-origin stream
+// into the caches, and returns how many streams and subjects it read.
+func (db *DbJetStream) loadAllStreams() (streams, subjects int, err error) {
 	ctx := context.Background()
+
+	load := func(cfg jetstream.StreamConfig) {
+		n, err := db.loadStream(cfg)
+		if err != nil {
+			log.Printf("STORE: error loading stream %v: %v", cfg.Name, err)
+			return
+		}
+		streams++
+		subjects += n
+	}
 
 	// streams this instance trusts load first, so the tree a downstream
 	// instance's writes are checked against (see replicaWait) is in place
@@ -923,57 +942,51 @@ func (db *DbJetStream) loadAllStreams() error {
 			replicas = append(replicas, si.Config)
 			continue
 		}
-		err := db.loadStream(si.Config)
-		if err != nil {
-			log.Printf("STORE: error loading stream %v: %v", si.Config.Name, err)
-		}
+		load(si.Config)
 	}
 	if err := lister.Err(); err != nil {
-		return err
+		return streams, subjects, err
 	}
 
 	for _, cfg := range replicas {
-		err := db.loadStream(cfg)
-		if err != nil {
-			log.Printf("STORE: error loading stream %v: %v", cfg.Name, err)
-		}
+		load(cfg)
 	}
 
-	return nil
+	return streams, subjects, nil
 }
 
 // loadStream merges one stream's subject tips into the edge and point
 // caches. It is safe to call concurrently with live writes and more
 // than once per stream (the tip merge is idempotent); Stage 3 uses this
 // same path when a replica stream appears at runtime.
-func (db *DbJetStream) loadStream(cfg jetstream.StreamConfig) error {
+func (db *DbJetStream) loadStream(cfg jetstream.StreamConfig) (subjects int, err error) {
 	boundary, origin, ok := streamBoundaryOrigin(cfg)
 	if !ok {
 		// not a boundary-origin stream (e.g. a KV backing stream)
-		return nil
+		return 0, nil
 	}
 
 	ctx := context.Background()
 	s, err := db.js.Stream(ctx, cfg.Name)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	db.loadEdgeSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.ep.>", boundary, origin))
-	db.loadPointSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.p.>", boundary, origin))
+	subjects = db.loadEdgeSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.ep.>", boundary, origin))
+	subjects += db.loadPointSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.p.>", boundary, origin))
 
-	return nil
+	return subjects, nil
 }
 
 // loadPointSubjects merges the tips of all node point subjects matching
-// filter into the point cache.
-func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter string) {
+// filter into the point cache, and returns how many subjects it read.
+func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter string) int {
 	ctx := context.Background()
 
 	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
 	if err != nil {
 		log.Printf("error getting stream info for %v: %v", filter, err)
-		return
+		return 0
 	}
 
 	for subject := range info.State.Subjects {
@@ -1014,17 +1027,19 @@ func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter stri
 			db.mergePointTip(tok[3], p, origin)
 		}
 	}
+
+	return len(info.State.Subjects)
 }
 
 // loadEdgeSubjects merges the tips of all edge point subjects matching
 // filter into the edge cache.
-func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter string) {
+func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter string) int {
 	ctx := context.Background()
 
 	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
 	if err != nil {
 		log.Printf("error getting stream info for %v: %v", filter, err)
-		return
+		return 0
 	}
 
 	for subject := range info.State.Subjects {
@@ -1075,6 +1090,8 @@ func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter strin
 		db.edgeCache.MergeEdgePoints(parentID, childID, nodeType, origin, pts)
 		db.releaseReplica(childID)
 	}
+
+	return len(info.State.Subjects)
 }
 
 // loadNodePoints merges one node's current points, read from all

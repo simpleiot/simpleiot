@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 704" width="900" height="704" role="img" aria-label="Each point is written once to a history stream, and NATS mirrors it into a state stream that holds one message per subject; an age limit lets NATS expire old history, and when the store is short of space the trimmer shortens that age by one step and waits for NATS to finish, while current state stays in the state stream">
+  <!-- Simple IoT diagram style: see docs/ref/documentation.md (Diagrams). -->
+  <style>
+  :root {
+    --bg: #ffffff; --fg: #1f1f1f; --muted: #5f5f5f; --line: #3a3a3a;
+    --blue: #dae8fc; --blue-s: #6c8ebf;
+    --green: #d5e8d4; --green-s: #82b366;
+    --yellow: #fff2cc; --yellow-s: #d6b656;
+    --purple: #e1d5e7; --purple-s: #9673a6;
+    --orange: #ffe6cc; --orange-s: #d79b00;
+    --red: #f8cecc; --red-s: #b85450;
+    --gray: #f5f5f5; --gray-s: #9a9a9a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a1a; --fg: #f0f0f0; --muted: #a8a8a8; --line: #c8c8c8;
+      --blue: #1e2a3d; --green: #1f3320; --yellow: #38321c;
+      --purple: #2f2538; --orange: #3d2a14; --red: #3d1f1f;
+      --gray: #242424; --gray-s: #5a5a5a;
+    }
+  }
+  svg { font-family: Inter, Helvetica, Arial, sans-serif; }
+  .bg { fill: var(--bg); }
+  text { fill: var(--fg); font-size: 12px; dominant-baseline: central; }
+  .title { font-size: 14px; font-weight: 600; dominant-baseline: auto; }
+  .small { font-size: 11px; }
+  .muted { fill: var(--muted); }
+  .bold { font-weight: 600; }
+  .mono { font-family: "JetBrains Mono", Menlo, Consolas, monospace; font-size: 11px; }
+  .shape { stroke-width: 1.2; }
+  .blue { fill: var(--blue); stroke: var(--blue-s); }
+  .green { fill: var(--green); stroke: var(--green-s); }
+  .yellow { fill: var(--yellow); stroke: var(--yellow-s); }
+  .purple { fill: var(--purple); stroke: var(--purple-s); }
+  .orange { fill: var(--orange); stroke: var(--orange-s); }
+  .red { fill: var(--red); stroke: var(--red-s); }
+  .gray { fill: var(--gray); stroke: var(--gray-s); }
+  .dashed { stroke-dasharray: 5 4; }
+  .edge { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+  .edge.c-blue { stroke: var(--blue-s); }
+  .edge.c-green { stroke: var(--green-s); }
+  .edge.c-purple { stroke: var(--purple-s); }
+  .edge.c-orange { stroke: var(--orange-s); }
+  .edge.c-red { stroke: var(--red-s); }
+  .head { fill: var(--line); }
+  .head.c-blue { fill: var(--blue-s); }
+  .head.c-green { fill: var(--green-s); }
+  .head.c-purple { fill: var(--purple-s); }
+  .head.c-orange { fill: var(--orange-s); }
+  .head.c-red { fill: var(--red-s); }
+  .actor { fill: none; stroke: var(--fg); stroke-width: 1.5; }
+  .label-bg { fill: var(--bg); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-blue" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-green" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-purple" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-orange" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-red" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="bg" width="900" height="704" rx="8"/>
+  <rect class="shape gray" x="20" y="20" width="860" height="664" rx="10"/>
+  <text class="title" x="32" y="44">📦 SIOT instance</text>
+
+  <!-- write -->
+  <rect class="shape yellow" x="40" y="60" width="240" height="46" rx="6"/>
+  <text x="160" y="76" text-anchor="middle" class="bold">Point written</text>
+  <text x="160" y="93" text-anchor="middle" class="small muted">one publish, as today</text>
+  <path class="edge" d="M280,83 H300 V124 H338" marker-end="url(#arrow)"/>
+
+  <!-- trimmer -->
+  <rect class="shape blue" x="40" y="126" width="240" height="60" rx="6"/>
+  <text x="160" y="142" text-anchor="middle" class="bold">Trimmer</text>
+  <text x="160" y="159" text-anchor="middle" class="small muted">starts one period after the store loads,</text>
+  <text x="160" y="173" text-anchor="middle" class="small muted">then checks every 15 s</text>
+  <path class="edge" d="M160,186 V204" marker-end="url(#arrow)"/>
+
+  <rect class="shape red" x="40" y="206" width="240" height="74" rx="6"/>
+  <text x="160" y="222" text-anchor="middle" class="bold">Short of space?</text>
+  <text x="160" y="239" text-anchor="middle" class="small">store &gt; 85% of the JetStream limit</text>
+  <text x="160" y="253" text-anchor="middle" class="small">or free disk &lt; 10%</text>
+  <text x="160" y="269" text-anchor="middle" class="small muted">otherwise wait for the next check</text>
+  <path class="edge" d="M160,280 V298" marker-end="url(#arrow)"/>
+  <text x="170" y="288" class="small">yes</text>
+
+  <rect class="shape blue" x="40" y="300" width="240" height="46" rx="6"/>
+  <text x="160" y="316" text-anchor="middle" class="bold">1. Shorten the age by 5%</text>
+  <text x="160" y="333" text-anchor="middle" class="small muted">on every history stream</text>
+  <path class="edge" d="M280,323 H308 V176 H348" marker-end="url(#arrow)"/>
+  <path class="edge" d="M160,346 V364" marker-end="url(#arrow)"/>
+
+  <rect class="shape blue" x="40" y="366" width="240" height="46" rx="6"/>
+  <text x="160" y="382" text-anchor="middle" class="bold">2. Wait for NATS to expire</text>
+  <text x="160" y="399" text-anchor="middle" class="small muted">then check again, until space clears</text>
+  <path class="edge dashed" d="M40,389 H30 V323 H38" marker-end="url(#arrow)"/>
+
+  <!-- age, restart, command, floor -->
+  <rect class="shape blue" x="40" y="432" width="240" height="46" rx="6"/>
+  <text x="160" y="448" text-anchor="middle" class="bold">Age limit, the only setting</text>
+  <text x="160" y="465" text-anchor="middle" class="small muted">storeMaxAge, one year by default</text>
+
+  <rect class="shape blue dashed" x="40" y="494" width="240" height="46" rx="6"/>
+  <text x="160" y="510" text-anchor="middle" class="bold">Restart</text>
+  <text x="160" y="527" text-anchor="middle" class="small muted">configured age again, nothing lost</text>
+
+  <rect class="shape blue" x="40" y="556" width="240" height="46" rx="6"/>
+  <text x="160" y="572" text-anchor="middle" class="mono">siot store trim</text>
+  <text x="160" y="589" text-anchor="middle" class="small muted">sets an age with siot stopped</text>
+
+  <rect class="shape red" x="40" y="618" width="240" height="46" rx="6"/>
+  <text x="160" y="634" text-anchor="middle" class="bold">Age down to one hour</text>
+  <text x="160" y="651" text-anchor="middle" class="small muted">stop, report in storeHealth</text>
+
+  <!-- streams -->
+  <rect class="shape gray" x="320" y="60" width="540" height="384" rx="10"/>
+  <text class="title" x="332" y="84">🗄️ Two streams per boundary and origin</text>
+
+  <rect class="shape purple" x="340" y="110" width="500" height="28" rx="14"/>
+  <text x="360" y="124" class="mono">inst_A_A</text>
+  <text x="820" y="124" text-anchor="end" class="small muted">history: every message</text>
+
+  <rect class="shape red dashed" x="350" y="156" width="56" height="40"/>
+  <rect class="shape red dashed" x="406" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="462" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="518" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="574" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="630" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="686" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="742" y="156" width="56" height="40"/>
+  <text x="406" y="210" text-anchor="middle" class="small">older than the age</text>
+  <text x="630" y="210" text-anchor="middle" class="small muted">history kept</text>
+  <text x="406" y="226" text-anchor="middle" class="small muted">expired by NATS</text>
+
+  <path class="edge" d="M700,196 V268" marker-end="url(#arrow)"/>
+  <text x="708" y="230" class="small">mirror,</text>
+  <text x="708" y="244" class="small">filled by NATS</text>
+
+  <rect class="shape purple" x="340" y="270" width="500" height="28" rx="14"/>
+  <text x="360" y="284" class="mono">state_A_A</text>
+  <text x="820" y="284" text-anchor="end" class="small muted">current state: one message per subject</text>
+
+  <rect class="shape yellow" x="350" y="316" width="20" height="20"/>
+  <text x="378" y="326" class="mono">p.temp</text>
+  <rect class="shape yellow" x="450" y="316" width="20" height="20"/>
+  <text x="478" y="326" class="mono">p.flow</text>
+  <rect class="shape yellow" x="550" y="316" width="20" height="20"/>
+  <text x="578" y="326" class="mono">p.descr</text>
+  <text x="830" y="326" text-anchor="end" class="small muted">no age limit</text>
+  <text x="590" y="356" text-anchor="middle" class="small">Start-up and replicas read current state here, without reading history.</text>
+
+  <rect class="shape gray dashed" x="340" y="376" width="500" height="48" rx="6"/>
+  <text x="355" y="392" class="small bold">First start after the upgrade</text>
+  <text x="355" y="410" class="small muted">The state stream fills from history once. The age limit waits until it has caught up.</text>
+
+  <!-- results -->
+  <rect class="shape green" x="320" y="464" width="540" height="200" rx="6"/>
+  <text x="590" y="484" text-anchor="middle" class="bold">What this changes</text>
+  <text x="590" y="510" text-anchor="middle" class="small">NATS removes history by age, from the oldest end. SIOT purges nothing for space.</text>
+  <text x="590" y="532" text-anchor="middle" class="small">Expiry cannot remove a current value, which lives in the state stream.</text>
+  <text x="590" y="554" text-anchor="middle" class="small">The state stream stays small, however long the history grows.</text>
+  <text x="590" y="576" text-anchor="middle" class="small">Short of space, the trimmer only shortens the age, one small step at a time.</text>
+  <text x="590" y="598" text-anchor="middle" class="small">Each point is written twice on disk; Phase 2 measures that cost.</text>
+  <text x="590" y="620" text-anchor="middle" class="small">The age in effect is reported in storeAge; the count limit is removed.</text>
+</svg>

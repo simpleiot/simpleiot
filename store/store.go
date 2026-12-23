@@ -75,6 +75,10 @@ type Params struct {
 	// short of space. With neither, it does not trim.
 	StoreUsage UsageFunc
 	DiskUsage  DiskFunc
+	// StartNats is how long the embedded NATS server took to open the
+	// store, reported in storeStartNats. Zero when the server is not
+	// embedded.
+	StartNats time.Duration
 }
 
 // NewStore creates a new NATS client for handling SIOT requests
@@ -215,6 +219,8 @@ func (st *Store) Run() error {
 	// re-broadcast changed tips locally (ADR-7 Stage 3)
 	replicas := st.db.runReplicaManager()
 
+	go st.reportStartTimes()
+
 	stopTrim := make(chan struct{})
 	trimDone := make(chan struct{})
 	if st.trim != nil {
@@ -253,6 +259,23 @@ done:
 	st.db.Close()
 
 	return nil
+}
+
+// reportStartTimes records how long this start took in two points on the
+// root node: the time NATS took to open the store and the time the store took
+// to load current values. Their history shows a start that slows as the store
+// grows.
+func (st *Store) reportStartTimes() {
+	pts := data.Points{
+		data.NewPointFloat(data.PointTypeStoreStartLoad, "", st.db.startLoad.Seconds()),
+	}
+	if st.params.StartNats > 0 {
+		pts = append(pts, data.NewPointFloat(data.PointTypeStoreStartNats, "",
+			st.params.StartNats.Seconds()))
+	}
+	if err := client.SendNodePoints(st.nc, st.db.rootNodeID(), pts, true); err != nil {
+		log.Println("STORE: error recording start-up times:", err)
+	}
 }
 
 // TrimHealth reports a store that is short of space and can trim no

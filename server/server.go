@@ -115,6 +115,7 @@ type Server struct {
 	nc                 *nats.Conn
 	options            Options
 	natsServer         *server.Server
+	startNats          time.Duration
 	clientTLS          *tls.Config
 	acmeHandler        http.Handler
 	auth               *authorizer
@@ -191,6 +192,9 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 	auth := newAuthorizer(o.AuthToken, o.DeviceAuth)
 
 	var natsServer *server.Server
+	// how long the embedded server took to start, which is the time
+	// JetStream took to open the store
+	var startNats time.Duration
 	// the loopback client's and WebSocket proxy's configuration for the
 	// listeners, nil when they are in the clear
 	var clientTLS *tls.Config
@@ -240,7 +244,10 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		// longer as the store grows. Connecting the client after this keeps
 		// its reconnect limit and the start-up timeouts from running out
 		// during the load.
+		natsStart := time.Now()
 		natsServer.Start()
+		startNats = time.Since(natsStart)
+		log.Printf("NATS server opened the store in %v", startNats.Round(time.Millisecond))
 		if !natsServer.ReadyForConnections(10 * time.Second) {
 			natsServer.Shutdown()
 			return nil, nil, fmt.Errorf("NATS server failed to start")
@@ -305,6 +312,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		nc:                 nc,
 		options:            o,
 		natsServer:         natsServer,
+		startNats:          startNats,
 		clientTLS:          clientTLS,
 		acmeHandler:        acmeHandler,
 		auth:               auth,
@@ -380,6 +388,7 @@ func (s *Server) Run() error {
 	}
 	// the store can only measure its space on an embedded server
 	if s.natsServer != nil {
+		storeParams.StartNats = s.startNats
 		storeParams.StoreUsage = storeUsage(s.natsServer)
 		storeParams.DiskUsage = diskUsage(o.DataDir)
 	}

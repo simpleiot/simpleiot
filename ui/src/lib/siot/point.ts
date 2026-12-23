@@ -180,6 +180,8 @@ const specialPoints: readonly string[] = [
 	PointType.StoreHealth,
 	PointType.StoreMetrics,
 	PointType.StoreMetricsPeriod,
+	PointType.StoreStartLoad,
+	PointType.StoreStartNats,
 	PointType.VersionHW,
 	PointType.VersionOS,
 	PointType.VersionApp,

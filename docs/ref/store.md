@@ -215,15 +215,14 @@ writes keep succeeding and the instance keeps running.
 
 ![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
 
-- **When it starts:** every 15 seconds, and when a write is refused, the store
-  checks the bytes JetStream holds against its limit and the free space on the
-  disk. JetStream's limit is 75% of the free disk plus the store, set each time
-  the server starts. Trimming starts above 85% of that limit or below 10% free
-  disk.
+- **When it starts:** every 15 seconds the store checks the free space on the
+  disk, and trimming starts below 10% free. JetStream's own storage limit is set
+  out of reach: it counts messages before compression, so it would refuse writes
+  on a compressed store while most of the disk was still free.
 - **What it does:** it lowers the history of every stream, replicas included, by
-  25% a pass, until the store is below 75% of the limit and the disk is more
-  than 15% free. Each subject keeps its newest messages, so current state is
-  never lost, and subjects with less history than the cap are untouched.
+  25% a pass, until the disk is more than 15% free. Each subject keeps its
+  newest messages, so current state is never lost, and subjects with less
+  history than the cap are untouched.
 - **The floor:** history never goes below 100 messages per subject. If the store
   is still short of space there, it stops and reports it in `storeHealth`. With
   `--storeMaxMsgsPerSubject -1` (unlimited) the store cannot trim, and reports
@@ -283,6 +282,26 @@ The JetStream file store fsyncs on a 2-minute interval by default.
 `--storeSyncInterval` (or `SIOT_STORE_SYNC_INTERVAL`) accepts a Go duration to
 shorten that window, or `always` to fsync every write, for edge devices with
 unreliable power, at a write-throughput cost.
+
+### Start-up times
+
+A start has two stages that grow with the store, and each is timed:
+
+- **NATS opens the store.** The embedded server recovers every stream before it
+  accepts connections. An unclean stop makes this longer, since NATS rebuilds
+  its index.
+- **SIOT loads current values.** The store reads the newest message of every
+  subject into its caches before it serves requests.
+
+Both are logged, and recorded in seconds on the root node as `storeStartNats`
+and `storeStartLoad`, shown as **Store start** on the instance. The points sync
+upstream and keep their history, so a start that slows as the store grows shows
+as a trend.
+
+```
+NATS server opened the store in 1.204s
+STORE: loaded current values in 312ms: 4 streams, 1830 subjects
+```
 
 ## Message and payload limits
 

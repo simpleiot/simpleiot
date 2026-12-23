@@ -48,6 +48,17 @@
 	// changes; it replicates upstream when the store can still write it
 	const storeHealth = $derived(get(props.node.points, PointType.StoreHealth)?.text ?? "")
 
+	// how long the last start took: NATS opening the store, then the store
+	// loading current values
+	const storeStart = $derived.by(() => {
+		const parts: string[] = []
+		const nats = get(props.node.points, PointType.StoreStartNats)
+		if (nats) parts.push("NATS " + nats.value.toFixed(1) + " s")
+		const load = get(props.node.points, PointType.StoreStartLoad)
+		if (load) parts.push("load " + load.value.toFixed(1) + " s")
+		return parts.join(", ")
+	})
+
 	const storeMetrics = $derived(getBool(props.node.points, PointType.StoreMetrics))
 
 	// metricNats* points left over from before store metrics were optional
@@ -88,6 +99,9 @@
 	{/if}
 	{#if storeHealth !== ""}
 		<Value label="Store">{storeHealth}</Value>
+	{/if}
+	{#if storeStart !== ""}
+		<Value label="Store start">{storeStart}</Value>
 	{/if}
 	{#if shown.length > 0}
 		<PointTable rows={shown.map(renderPoint2)} label="Point" collapsible />
