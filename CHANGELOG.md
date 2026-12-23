@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-23
+
 ### Added
 
 - **An instance notices when its store stops saving data.** The server checks
