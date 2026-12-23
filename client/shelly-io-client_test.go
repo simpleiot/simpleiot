@@ -53,7 +53,9 @@ func TestShellyIOResyncsOnNewIP(t *testing.T) {
 	go func() { done <- c.Run() }()
 	defer func() {
 		c.Stop(nil)
-		<-done
+		if err := <-done; err != nil {
+			t.Error("Run returned: ", err)
+		}
 	}()
 
 	ip := strings.TrimPrefix(dev.URL, "http://")

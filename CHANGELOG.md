@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-23
+
 ### Added
 
 - **An instance notices when its store stops saving data.** The server checks
@@ -60,6 +62,10 @@ For more details or to discuss releases, please visit the
   upstream, such as dashboard clicks, could stop reaching an edge that still
   showed as online until it was restarted.
   ([#920](https://github.com/simpleiot/simpleiot/issues/920))
+- **siot reports a clear error when its ports are already in use.** Starting a
+  second instance used to stop with a NATS listener error; it now names the port
+  and suggests another instance is running.
+  ([#909](https://github.com/simpleiot/simpleiot/pull/909))
 - **Built with Go 1.27.5 for the latest HTTP, JSON, and multipart security
   fixes.** Also updates `golang.org/x/net` to v0.64.0.
 
