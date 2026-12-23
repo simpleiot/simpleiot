@@ -124,9 +124,8 @@ type Server struct {
 	chWaitStart        chan struct{}
 }
 
-// NewServer creates a new server. It starts the embedded NATS server, which
-// loads the JetStream store, and waits for it to accept connections before
-// connecting the server side NATS client.
+// checkPortsAvailable returns an error naming the first listener port that is
+// already taken, usually by another siot instance.
 func checkPortsAvailable(o Options) error {
 	check := func(name, addr string) error {
 		ln, err := net.Listen("tcp", addr)
