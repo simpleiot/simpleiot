@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-24
+
 ### Added
 
 - **`siot store trim -olderThan 30d` removes old history while siot is
