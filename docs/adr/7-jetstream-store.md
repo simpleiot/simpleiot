@@ -588,7 +588,37 @@ of each subject that changed, then each new message, as core NATS messages on
 `snap.<boundary>.<origin>.…`. The receiving store merges them into its caches
 without storing them, so a replica stream's last message per subject is still
 its current value. Only changed subjects, and points written during catch-up,
-cross the link twice. See [Offline catch-up](../ref/sync.md#offline-catch-up).
+cross the link twice.
+
+### Current state and history in separate streams (2026-12-23)
+
+Each boundary-origin stream kept both current state and history, with a count of
+messages per subject as its only limit. That limit is the one policy that never
+removes a subject's newest message, and it is also expensive to apply: NATS
+finds the oldest messages of each subject throughout the stream. On a store of
+20 million messages, lowering it stalled the server and took more memory than
+the host had. Loading current values at start-up read the history for the same
+reason.
+
+The NATS maintainers recommend two streams for this
+([nats-server #5811](https://github.com/nats-io/nats-server/issues/5811)), and
+the store now has them:
+
+- `inst_<boundary>_<origin>` keeps the history and is limited by age, which
+  removes whole blocks from its oldest end.
+- `state_<boundary>_<origin>` keeps one message per subject and has no age
+  limit. NATS copies each message into it from the history stream, so SIOT still
+  publishes a point once and only one stream crosses the link.
+
+The state stream is fed by a source and seeded by the store, not a mirror: NATS
+fills a mirror by replaying its whole origin. The cost is that each point is
+written to disk twice.
+
+The snapshot above is replaced. A pump with a backlog reads current values from
+the state stream and stores them on the receiving side before the history, so a
+value whose history has aged out still arrives. See
+[state streams](../ref/store.md#state-streams) and
+[Offline catch-up](../ref/sync.md#offline-catch-up).
 
 ## Experiments
 
@@ -627,18 +657,17 @@ Implementation is broken down into 3 stages:
      stream-level `MaxBytes`/`MaxMsgs`) so current state is always preserved,
      including rarely-updated config points that time/size-based policies could
      silently drop.
-   - Retention is resolved per stream: the default is 20000 messages per subject
-     (about four months of 10-minute data, effectively unlimited for
-     configuration subjects, bounded disk on unattended devices), and the server
-     option `--storeMaxMsgsPerSubject` / `SIOT_STORE_MAX_MSGS_PER_SUBJECT`
-     overrides it (-1 = unlimited). Stage 3 adds per-boundary overrides at the
-     same resolution point. Each instance's store owns the configuration of
-     every stream on its own disk: sync pumps create replica streams bare and
-     never update existing stream configuration, and the store applies local
-     retention when it discovers a replica, so hub and device retain
-     independently. Changing the value applies to each existing stream the first
-     time it is ensured or discovered after a restart, and JetStream trims
-     existing subjects to the new limit.
+   - Retention is resolved per stream: the default was 20000 messages per
+     subject, with a server option to override it. (Since 2026-12-23 history is
+     kept by age instead, and current state is in separate state streams; see
+     the revision above.) Stage 3 adds per-boundary overrides at the same
+     resolution point. Each instance's store owns the configuration of every
+     stream on its own disk: sync pumps create replica streams bare and never
+     update existing stream configuration, and the store applies local retention
+     when it discovers a replica, so hub and device retain independently.
+     Changing the value applies to each existing stream the first time it is
+     ensured or discovered after a restart, and JetStream trims existing
+     subjects to the new limit.
    - Durability: the JetStream file store fsyncs on a 2-minute interval by
      default, which is the accepted power-loss window for typical deployments
      (comparable exposure to the prior SQLite WAL configuration).
@@ -770,12 +799,11 @@ tracks progress.
 
 **Operations and observability**
 
-10. Per-boundary retention overrides: every stream, replicas included, keeps
-    20000 messages per subject by default. Under space pressure the store lowers
-    that limit on every stream at once and saves it as the `storeMsgsPerSubject`
-    root point (see the
+10. Per-boundary retention overrides: every history stream, replicas included,
+    keeps one year by default (`--storeMaxAge`). When the disk runs short of
+    space the store shortens that age on every stream at once (see the
     [store reference](../ref/store.md#trimming-when-space-runs-short)). The
-    resolution point exists in `maxMsgsForStream`.
+    resolution point exists in `historyAge`.
 11. History sinks: the Db client consumes boundary-origin streams with a durable
     consumer, so node points are gap-free across restarts (`client/db.go`), and
     external sinks can follow the same pattern. Remaining: edge points are

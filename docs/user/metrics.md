@@ -69,14 +69,14 @@ are numbered, as in `tmp451` and `tmp451_2`.
 ## NATS Server Metrics
 
 A metrics node of type `natsServer` records the embedded NATS server's own
-statistics. The most useful is store use against its limit, which warns of a
-disk filling up before the store stops accepting writes (see
+statistics. The most useful is the store's size on disk, which shows a disk
+filling up before the store stops accepting writes (see
 [store health](../ref/reliability.md#store-health)).
 
 | Point type                         | Reading                                        |
 | ---------------------------------- | ---------------------------------------------- |
-| `metricNatsServerStoreBytes`       | bytes the JetStream store uses                 |
-| `metricNatsServerStoreMax`         | the store's limit in bytes                     |
+| `metricNatsServerStoreBytes`       | bytes of stored messages, before compression   |
+| `metricNatsServerStoreDisk`        | bytes the store's files use on disk            |
 | `metricNatsServerAPIErrors`        | JetStream requests that returned an error      |
 | `metricNatsServerSlowConsumers`    | connections dropped for not keeping up         |
 | `metricNatsServerConnections`      | current connections                            |
@@ -84,7 +84,7 @@ disk filling up before the store stops accepting writes (see
 | `metricNatsServerMsgs`             | messages, keyed `in` and `out`                 |
 | `metricNatsServerBytes`            | bytes of message traffic, keyed `in` and `out` |
 
-Every reading except store use, the limit, and connections is a total since the
+Every reading except the two store sizes and connections is a total since the
 server started, so a rising value is what to watch. The node reports an error on
 an instance that runs without the embedded server (`--natsDisableServer`).
 

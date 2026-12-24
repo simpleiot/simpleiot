@@ -48,6 +48,32 @@
 	// changes; it replicates upstream when the store can still write it
 	const storeHealth = $derived(get(props.node.points, PointType.StoreHealth)?.text ?? "")
 
+	// how long the store keeps history: the configured age, or the shorter
+	// one it set when it was short of space; 0 is no limit
+	const storeAge = $derived.by(() => {
+		const age = get(props.node.points, PointType.StoreAge)
+		if (!age) return ""
+		return age.value > 0 ? durationString(age.value * 1000) : "no limit"
+	})
+
+	// startTime formats a start-up time in seconds: milliseconds under one
+	// second, which is most starts, and seconds above it
+	function startTime(seconds: number): string {
+		if (seconds < 1) return `${Math.round(seconds * 1000)} ms`
+		return seconds.toFixed(1) + " s"
+	}
+
+	// how long the last start took: NATS opening the store, then the store
+	// loading current values
+	const storeStart = $derived.by(() => {
+		const parts: string[] = []
+		const nats = get(props.node.points, PointType.StoreStartNats)
+		if (nats) parts.push("NATS " + startTime(nats.value))
+		const load = get(props.node.points, PointType.StoreStartLoad)
+		if (load) parts.push("load " + startTime(load.value))
+		return parts.join(", ")
+	})
+
 	const storeMetrics = $derived(getBool(props.node.points, PointType.StoreMetrics))
 
 	// metricNats* points left over from before store metrics were optional
@@ -88,6 +114,12 @@
 	{/if}
 	{#if storeHealth !== ""}
 		<Value label="Store">{storeHealth}</Value>
+	{/if}
+	{#if storeAge !== ""}
+		<Value label="History kept">{storeAge}</Value>
+	{/if}
+	{#if storeStart !== ""}
+		<Value label="Store start">{storeStart}</Value>
 	{/if}
 	{#if shown.length > 0}
 		<PointTable rows={shown.map(renderPoint2)} label="Point" collapsible />

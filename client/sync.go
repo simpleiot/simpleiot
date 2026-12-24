@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -718,13 +718,14 @@ func sendWindow(ctx context.Context, dst asyncPublisher, window []pumpMsg) error
 // confirms every write in the window; a window that fails is resent rather
 // than skipped, so the receiving stream sees each subject in source order.
 //
-// When the durable consumer has a backlog, a snapshot runs alongside the
-// history until the history catches up (see runSnapshot), so the receiving
-// side learns current values without waiting for the backlog.
+// When the durable consumer has a backlog, the pump first sends the current
+// values from the state stream (see sendState), so the receiving side has
+// them without waiting for the backlog, and has the ones whose history has
+// aged out.
 func runPump(ctx context.Context, src, dst jetstream.JetStream,
 	desc, boundary, origin, durableFor string) (*pump, error) {
 
-	name := fmt.Sprintf("inst_%v_%v", boundary, origin)
+	name := HistoryStreamName(boundary, origin)
 
 	// make sure the replica stream exists on the receiving side —
 	// create only, never update: the receiving instance's store owns
@@ -756,47 +757,27 @@ func runPump(ctx context.Context, src, dst jetstream.JetStream,
 		return nil, fmt.Errorf("error creating sync consumer on %v: %v", name, err)
 	}
 
-	// a backlog means the receiving side is behind: send it the current
-	// values first. Messages at or below the ack floor have been
-	// received already.
+	// a backlog means the receiving side is behind. Messages at or below
+	// the ack floor have been received already.
+	backlog, floor := false, uint64(0)
+	if info := c.CachedInfo(); info != nil {
+		backlog = info.NumPending > 0 || info.NumAckPending > 0
+		floor = info.AckFloor.Stream
+	}
+
 	// read once, before any goroutine starts: tests change them
 	windowDelay := pumpWindowDelay
-	inactive := snapshotInactive
-
-	stopSnapshot := func() {}
-	info := c.CachedInfo()
-	if info != nil && (info.NumPending > 0 || info.NumAckPending > 0) {
-		snapCtx, cancel := context.WithCancel(ctx)
-		stopSnapshot = cancel
-		floor := info.AckFloor.Stream
-		go func() {
-			sent, err := runSnapshot(snapCtx, s, dst.Conn(),
-				fmt.Sprintf("inst.%v.%v.>", boundary, origin), floor, inactive)
-			switch {
-			case errors.Is(err, errSnapshotRefused):
-				log.Printf("Sync %v: %v: receiving server refused current values, "+
-					"sending history only\n", desc, name)
-			case err != nil:
-				log.Printf("Sync %v: %v: current values stopped after %v, "+
-					"sending history only: %v\n", desc, name, sent, err)
-			default:
-				log.Printf("Sync %v: %v: sent %v current values ahead of the "+
-					"history, ack floor %v\n", desc, name, sent, floor)
-			}
-		}()
-	}
+	inactive := stateInactive
 
 	it, err := c.Messages(jetstream.PullMaxMessages(pumpWindowSize),
 		jetstream.PullExpiry(pumpPullExpiry))
 	if err != nil {
-		stopSnapshot()
 		return nil, fmt.Errorf("error iterating %v: %v", name, err)
 	}
 
 	p := &pump{it: it, stopped: make(chan error, 1)}
 
 	go func() {
-		defer stopSnapshot()
 		for {
 			window, caughtUp, err := fillWindow(it)
 			if err != nil {
@@ -809,28 +790,47 @@ func runPump(ctx context.Context, src, dst jetstream.JetStream,
 				return
 			}
 
-			// resend until it lands: moving on would let a later
-			// message overtake this window on the receiving side
-			for {
-				err := sendWindow(ctx, dst, window)
-				if err == nil {
-					break
+			if backlog {
+				// before the first window is sent and acknowledged, so
+				// a session that ends here sends the current values
+				// again
+				backlog = false
+				// read after the window was fetched: the history only
+				// loses messages from its oldest end, so a window that
+				// starts after this first sequence follows on what the
+				// receiving side has
+				oldest := uint64(math.MaxUint64)
+				if info, err := s.Info(ctx); err == nil {
+					oldest = info.State.FirstSeq
 				}
-				if ctx.Err() != nil {
-					return
-				}
-				log.Printf("Sync: error replicating %v, retrying: %v\n", name, err)
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(pumpRetryPeriod):
+				if since, send := stateSince(window, caughtUp, floor, oldest); send {
+					// the window waits meanwhile, so tell the server it
+					// is still in hand and must not be delivered again
+					hold := func() {
+						for _, m := range window {
+							if w, ok := m.(interface{ InProgress() error }); ok {
+								_ = w.InProgress()
+							}
+						}
+					}
+					sent, err := sendState(ctx, src, dst, boundary, origin, since, inactive, hold)
+					switch {
+					case ctx.Err() != nil:
+						return
+					case err != nil:
+						log.Printf("Sync %v: %v: no current values ahead of the "+
+							"history: %v\n", desc, name, err)
+					default:
+						log.Printf("Sync %v: %v: sent %v current values ahead of the "+
+							"history, ack floor %v\n", desc, name, sent, floor)
+					}
 				}
 			}
 
-			if caughtUp {
-				// the history alone keeps the receiving side current
-				// from here
-				stopSnapshot()
+			// resend until it lands: moving on would let a later
+			// message overtake this window on the receiving side
+			if !sendUntilAccepted(ctx, dst, name, window) {
+				return
 			}
 
 			if windowDelay > 0 {
@@ -844,6 +844,26 @@ func runPump(ctx context.Context, src, dst jetstream.JetStream,
 	}()
 
 	return p, nil
+}
+
+// sendUntilAccepted sends a window, resending it until the receiving side
+// accepts it. It returns false if ctx ended first.
+func sendUntilAccepted(ctx context.Context, dst asyncPublisher, name string, window []pumpMsg) bool {
+	for {
+		err := sendWindow(ctx, dst, window)
+		if err == nil {
+			return true
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		log.Printf("Sync: error replicating %v, retrying: %v\n", name, err)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(pumpRetryPeriod):
+		}
+	}
 }
 
 // pumpWindowDelay holds a pump back between windows. It is zero except in
@@ -872,99 +892,123 @@ func fillWindow(it jetstream.MessagesContext) (window []pumpMsg, caughtUp bool, 
 	return window, false, nil
 }
 
-// errSnapshotRefused says the receiving server does not accept snapshot
-// messages: it is a version from before them, and its device grant does
-// not include the snap subject.
-var errSnapshotRefused = errors.New("snapshot refused")
+// stateInactive is how long the server keeps the consumer sendState reads
+// after it finishes. The consumer is left to expire rather than deleted,
+// since a device is not granted consumer deletion on its upstream.
+var stateInactive = 30 * time.Second
 
-// snapshotInactive is how long the server keeps a snapshot consumer after
-// the pump stops reading it. The consumer is left to expire rather than
-// deleted, since a device is not granted consumer deletion on its upstream.
-var snapshotInactive = 30 * time.Second
-
-// snapshotProbeTimeout bounds the wait for the receiving server to accept
-// the first snapshot message.
-const snapshotProbeTimeout = 10 * time.Second
-
-// runSnapshot sends the receiving side the current value of each subject that
-// changed since the ack floor, then each message written after that, as core
-// NATS messages on the snapshot subject (see SubjectSnapshot). It runs until
-// ctx ends, which the pump does once its history has caught up, and returns
-// how many messages it sent.
+// stateSince decides which current values a pump with a backlog sends ahead
+// of its history, from the first window of that history. send is false when
+// the window is the whole backlog and follows on what the receiving side
+// has, which then needs nothing ahead of it. Otherwise since is the time to
+// send them from, nil for all of them.
 //
-// The history carries every one of these messages again, durably, so nothing
-// is acknowledged and a lost snapshot message costs nothing but time. The
-// first message is followed by a flush: a server that refuses the subject
-// reports it before answering, and the snapshot stops there, so an older
-// upstream sees one refused publish per session.
-func runSnapshot(ctx context.Context, s jetstream.Stream, nc *nats.Conn,
-	filter string, floor uint64, inactive time.Duration) (int, error) {
+// The first message of the window is the oldest the receiving side has not
+// seen, so every current value it lacks was stored at that time or later.
+// That holds only while the window follows directly on what the receiving
+// side acknowledged. History that aged out in between may have held a
+// current value older than the window, and the pump then sends them all. It
+// shows in one of two ways: the window does not start right after the ack
+// floor, or, since the server moves the floor past messages it removes, the
+// window starts at the oldest message the history holds.
+func stateSince(window []pumpMsg, caughtUp bool, floor, oldest uint64) (since *time.Time, send bool) {
+	if len(window) == 0 {
+		return nil, false
+	}
 
-	c, err := s.CreateConsumer(ctx, jetstream.ConsumerConfig{
-		DeliverPolicy:     jetstream.DeliverLastPerSubjectPolicy,
-		AckPolicy:         jetstream.AckNonePolicy,
-		FilterSubject:     filter,
-		InactiveThreshold: inactive,
+	first, ok := window[0].(interface {
+		Metadata() (*jetstream.MsgMetadata, error)
 	})
+	if !ok {
+		return nil, true
+	}
+	meta, err := first.Metadata()
 	if err != nil {
-		if ctx.Err() != nil {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("error creating snapshot consumer: %w", err)
+		return nil, true
+	}
+	if seq := meta.Sequence.Stream; seq != floor+1 || seq <= oldest {
+		return nil, true
+	}
+	if caughtUp {
+		return nil, false
 	}
 
-	it, err := c.Messages()
-	if err != nil {
-		return 0, fmt.Errorf("error reading snapshot consumer: %w", err)
-	}
-	defer it.Stop()
+	return &meta.Timestamp, true
+}
 
-	stopped := make(chan struct{})
-	defer close(stopped)
-	go func() {
-		select {
-		case <-ctx.Done():
-			it.Stop()
-		case <-stopped:
-		}
-	}()
+// stateMsg is a state stream message, presented to sendWindow under the
+// storage subject it was copied from. Its consumer takes no acknowledgments.
+type stateMsg struct {
+	jetstream.Msg
+}
+
+func (m stateMsg) Subject() string { return StorageSubject(m.Msg.Subject()) }
+func (m stateMsg) Ack() error      { return nil }
+
+// sendState sends the receiving side the current value of each subject in a
+// boundary-origin stream, read from its state stream, and returns how many it
+// sent. since limits them to values stored at that time or later.
+//
+// The values are published on their storage subjects, like the history, so
+// the receiving side stores them. That matters for a subject whose history
+// aged out before the pump reached it: this is then the only copy sent. A
+// subject that still has history is sent again when the history reaches it,
+// and the receiving store keeps the newer point of the two.
+//
+// The pump sends these before its history, not alongside it, so a current
+// value can never arrive after a newer history message and replace it as the
+// subject's last stored value. hold is called after each batch, for the
+// caller to keep the history it is holding back from being delivered again.
+func sendState(ctx context.Context, src jetstream.JetStream, dst asyncPublisher,
+	boundary, origin string, since *time.Time, inactive time.Duration,
+	hold func()) (int, error) {
+
+	name := StateStreamName(boundary, origin)
+
+	cfg := jetstream.ConsumerConfig{
+		AckPolicy:         jetstream.AckNonePolicy,
+		InactiveThreshold: inactive,
+	}
+	if since != nil {
+		cfg.DeliverPolicy = jetstream.DeliverByStartTimePolicy
+		cfg.OptStartTime = since
+	}
+
+	c, err := src.CreateConsumer(ctx, name, cfg)
+	if err != nil {
+		return 0, fmt.Errorf("error reading %v: %w", name, err)
+	}
 
 	sent := 0
 	for {
-		msg, err := it.Next()
+		batch, err := c.FetchNoWait(pumpWindowSize)
 		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, jetstream.ErrMsgIteratorClosed) {
-				return sent, nil
-			}
-			return sent, err
+			return sent, fmt.Errorf("error reading %v: %w", name, err)
 		}
 
-		meta, err := msg.Metadata()
-		if err != nil || meta.Sequence.Stream <= floor {
-			continue
+		var window []pumpMsg
+		pending := uint64(0)
+		for msg := range batch.Messages() {
+			window = append(window, stateMsg{msg})
+			if meta, err := msg.Metadata(); err == nil {
+				pending = meta.NumPending
+			}
+		}
+		if err := batch.Error(); err != nil {
+			return sent, fmt.Errorf("error reading %v: %w", name, err)
+		}
+		if len(window) == 0 {
+			return sent, nil
 		}
 
-		before := nc.LastError()
-		err = nc.Publish(SubjectSnapshot(msg.Subject()), msg.Data())
-		if err != nil {
-			return sent, err
+		if !sendUntilAccepted(ctx, dst, name, window) {
+			return sent, ctx.Err()
 		}
-		sent++
+		sent += len(window)
+		hold()
 
-		if sent == 1 {
-			if err := nc.FlushTimeout(snapshotProbeTimeout); err != nil {
-				return sent, err
-			}
-			if last := nc.LastError(); last != before && snapshotRefusal(last) {
-				return sent, errSnapshotRefused
-			}
+		if pending == 0 {
+			return sent, nil
 		}
 	}
-}
-
-// snapshotRefusal reports whether a connection error is the server refusing
-// a snapshot publish.
-func snapshotRefusal(err error) bool {
-	return errors.Is(err, nats.ErrPermissionViolation) &&
-		strings.Contains(err.Error(), `"`+SnapshotPrefix+".")
 }

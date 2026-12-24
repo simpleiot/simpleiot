@@ -28,13 +28,13 @@ func TestNatsServerMetrics(t *testing.T) {
 		t.Fatal("Error creating metrics node: ", err)
 	}
 
-	waitFor(t, promTestTimeout, "store use and its limit", func() bool {
+	waitFor(t, promTestTimeout, "store use and its size on disk", func() bool {
 		b, ok := nodePoint(t, nc, root.ID, m.ID, data.PointTypeMetricNatsServerStoreBytes, "")
 		if !ok || b.Val() <= 0 {
 			return false
 		}
-		limit, ok := nodePoint(t, nc, root.ID, m.ID, data.PointTypeMetricNatsServerStoreMax, "")
-		return ok && limit.Val() >= b.Val()
+		disk, ok := nodePoint(t, nc, root.ID, m.ID, data.PointTypeMetricNatsServerStoreDisk, "")
+		return ok && disk.Val() > 0
 	})
 
 	waitFor(t, promTestTimeout, "connections and traffic", func() bool {

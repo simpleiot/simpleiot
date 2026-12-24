@@ -56,11 +56,18 @@ const (
 	// store accepts writes, or the error that stopped it. It is written when
 	// the state changes.
 	PointTypeStoreHealth = "storeHealth"
-	// PointTypeStoreMsgsPerSubject on an instance's root node is the
-	// per-subject history the store keeps. The store lowers it when the
-	// store or disk runs short of space; raising it lets history grow
-	// again. It never goes above --storeMaxMsgsPerSubject.
-	PointTypeStoreMsgsPerSubject = "storeMsgsPerSubject"
+	// PointTypeStoreStartNats on an instance's root node is how long, in
+	// seconds, the embedded NATS server took to open the store at the last
+	// start.
+	PointTypeStoreStartNats = "storeStartNats"
+	// PointTypeStoreStartLoad on an instance's root node is how long, in
+	// seconds, the store took to load current values at the last start.
+	PointTypeStoreStartLoad = "storeStartLoad"
+	// PointTypeStoreAge on an instance's root node is how long the
+	// instance keeps history, in seconds, 0 for no limit: the configured
+	// age, or the shorter one the store has set because it was short of
+	// space. The store writes it when it changes.
+	PointTypeStoreAge = "storeAge"
 
 	PointTypeReadOnly   = "readOnly"
 	PointTypeURI        = "uri"
@@ -510,7 +517,7 @@ const (
 	// NATS server metrics, from the embedded server's Varz and Jsz. The
 	// counters are totals since the server started.
 	PointTypeMetricNatsServerStoreBytes       = "metricNatsServerStoreBytes"
-	PointTypeMetricNatsServerStoreMax         = "metricNatsServerStoreMax"
+	PointTypeMetricNatsServerStoreDisk        = "metricNatsServerStoreDisk"
 	PointTypeMetricNatsServerAPIErrors        = "metricNatsServerAPIErrors"
 	PointTypeMetricNatsServerSlowConsumers    = "metricNatsServerSlowConsumers"
 	PointTypeMetricNatsServerConnections      = "metricNatsServerConnections"

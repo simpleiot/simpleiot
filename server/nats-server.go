@@ -42,6 +42,14 @@ type natsServerOptions struct {
 	SyncAlways   bool
 }
 
+// jetStreamMaxStore is the JetStream storage limit, set out of reach. NATS
+// counts a message's uncompressed size against the limit, and its default is
+// derived from the free disk space, so a compressed store reaches that
+// default while most of the disk is free and writes are then refused. The
+// disk is what bounds the store: the trimmer watches its free space
+// (store/trim.go). server/store_limit_spike_test.go pins down the accounting.
+const jetStreamMaxStore = 1 << 60
+
 // newNatsServer creates a new nats server instance
 func newNatsServer(o natsServerOptions) (*server.Server, error) {
 	opts := server.Options{
@@ -53,6 +61,7 @@ func newNatsServer(o natsServerOptions) (*server.Server, error) {
 		AlwaysEnableNonce: true,
 		NoSigs:            true,
 		JetStream:         true,
+		JetStreamMaxStore: jetStreamMaxStore,
 		StoreDir:          o.StoreDir,
 	}
 

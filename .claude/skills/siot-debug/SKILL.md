@@ -96,8 +96,8 @@ instance
   root 5bf3ea6b-d635-440e-8bf2-55cc60ac716a  device  "downstream"
 
 streams
-  boundary 5bf3ea6b-...  origin 48aa6237-...  3 msgs  (replica)
-  boundary 5bf3ea6b-...  origin 5bf3ea6b-...  28649 msgs  (own)
+  boundary 5bf3ea6b-...  origin 48aa6237-...  3 msgs  3 current  (replica)
+  boundary 5bf3ea6b-...  origin 5bf3ea6b-...  28649 msgs  212 current  (own)
 
 tree from 5bf3ea6b-d635-440e-8bf2-55cc60ac716a
   variable  c149d538-4f38-4037-8f0f-4a0200ab39ce  "Var1"

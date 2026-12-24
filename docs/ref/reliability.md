@@ -41,6 +41,9 @@ After a write fails because the disk is full, NATS refuses further writes to
 that stream until it restarts, even once space has been freed, so the state then
 says to free space and restart siot.
 
+If siot cannot stay up long enough to free space, stop it and remove old history
+with [`siot store trim`](store.md#removing-history-with-siot-stopped).
+
 To see a disk filling up before it stops the store, add a metrics node of type
 `natsServer`; see [NATS server metrics](../user/metrics.md#nats-server-metrics).
 

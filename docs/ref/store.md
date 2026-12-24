@@ -152,9 +152,37 @@ across all `inst_<boundaryID>_*` streams, under one rule:
 
 The store holds this merged state in two in-memory caches — an edge cache (the
 tree) and a point cache (current points) — populated by reading every stream's
-subject tips at startup. The caches are the read path; queries never touch
+current values at startup. The caches are the read path; queries never touch
 JetStream. Writes check the cache tip first, append to the stream, then update
 the cache, with a load-on-miss backstop.
+
+### State streams
+
+Each boundary-origin stream has a second stream beside it,
+`state_<boundaryID>_<originID>`, that keeps one message per subject: the newest.
+The stream `inst_<boundaryID>_<originID>` keeps the history.
+
+- **NATS fills it.** The state stream has the history stream as a source, with
+  the subject prefix changed from `inst` to `state`. SIOT publishes each point
+  once, and NATS copies it.
+- **Current values do not depend on the history.** A limit on the history stream
+  cannot remove a current value, however long ago it was written.
+- **Start-up reads it.** The state stream stays small however long the history
+  grows, so loading current values does not read the history. The store then
+  reads any history NATS had not copied yet, which is empty unless the instance
+  stopped uncleanly.
+- **Sync reads it** to send current values ahead of a backlog; see
+  [Offline catch-up](sync.md#offline-catch-up).
+- **A node that leaves a boundary** is removed from both streams.
+
+Each point is stored twice, once in each stream. The state stream replaces a
+subject's message in place, so it costs disk writes and little space: in
+testing, about four times the bytes written per point and twice the CPU.
+
+On the first start after an upgrade from a version without state streams, the
+store creates each state stream and copies the newest message of each subject
+into it. That takes about as long as loading current values did before, once.
+The start-up deadline does not count it.
 
 ## Writes, deletes, and moves
 
@@ -166,82 +194,111 @@ purges the old subjects; ownership follows the tree.
 
 ## Retention and durability
 
-Streams keep the most recent **20,000 messages per subject** by default. Because
-the limit is per subject, current state — including rarely-written configuration
-points — is always preserved, which time- or size-based retention could not
-guarantee. The default is sized so that:
+History streams keep **one year** of messages by default, and NATS removes what
+is older. The age is the only retention setting.
 
-- data reported every 10 minutes keeps about four months of local history, and
-  per-minute data about two weeks,
-- configuration subjects, written a handful of times, are effectively unlimited,
-  and
-- disk use on unattended edge devices stays bounded (a 1-per-minute subject
-  would otherwise grow by ~525k messages a year).
+![the settings and commands that set how long history is kept, their defaults, and where the age in effect shows](images/store-retention.svg)
 
-The default is deliberately generous, because compression absorbs most of what
-the extra history costs — four times the messages take well under twice the disk
-of the earlier uncompressed default — and because history that has already
-wrapped cannot be recovered. Keeping too much is the cheaper mistake. A device
-with little flash can lower it.
+- **Current values are not history.** Each stream's
+  [state stream](#state-streams) keeps the newest message of every subject and
+  has no age limit. A configuration point written once, years ago, is still
+  there.
+- **NATS removes the oldest messages**, a block of the file at a time. That
+  costs little, whatever the size of the store.
+- **Long-term history** belongs in an external time-series database fed by the
+  Db client, which reads the streams gap-free.
 
-History is tiered by write rate: fast subjects wrap sooner locally, and
-long-term history for them belongs in an external time-series database fed by
-the Db client, which reads the streams gap-free.
+`--storeMaxAge` (or `SIOT_STORE_MAX_AGE`) sets the age: a number of days such as
+`90d`, a Go duration such as `36h`, or `unlimited`. The shortest is one hour.
+Each instance applies its own age to every history stream on its own disk —
+including replica streams, which the sync pumps create bare and the store
+configures when it discovers them — so a hub and a device can keep different
+amounts of the same data. A new age applies at the next start.
 
-`--storeMaxMsgsPerSubject` (or `SIOT_STORE_MAX_MSGS_PER_SUBJECT`) overrides the
-default; `-1` means unlimited. Each instance applies its own policy to every
-stream on its own disk — including replica streams, which the sync pumps create
-bare and the store configures when it discovers them — so a hub and a device can
-retain different amounts of the same data.
-
-The store logs the policy it resolved when it starts, so the effective value is
-visible without inspecting a stream:
+The store logs the age it resolved when it starts:
 
 ```
-STORE: retention: 20000 points per subject (default); current state is always preserved
-STORE: retention: 50000 points per subject; current state is always preserved
-STORE: retention: unlimited points per subject
+STORE: retention: history kept 365d (default); current values are always kept
+STORE: retention: history kept 90d; current values are always kept
+STORE: retention: history kept without limit
 ```
 
-The setting is otherwise invisible once an instance is running, particularly
-when it comes from the environment rather than the command line. To read it back
-from a running system instead, `nats stream info` reports the limit each stream
-was given.
+The `storeAge` point on the root node holds the age in effect, in seconds, and
+shows as **History kept** on the instance. It syncs upstream.
 
 ### Trimming when space runs short
 
-The store lowers per-subject history on its own when it runs short of space, so
-writes keep succeeding and the instance keeps running.
+The store shortens how long it keeps history when the disk runs short of space,
+so writes keep succeeding and the instance keeps running.
 
-![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
+![the trimmer shortening the age when the disk runs short of space](images/store-trim.svg)
 
-- **When it starts:** every 15 seconds, and when a write is refused, the store
-  checks the bytes JetStream holds against its limit and the free space on the
-  disk. JetStream's limit is 75% of the free disk plus the store, set each time
-  the server starts. Trimming starts above 85% of that limit or below 10% free
-  disk.
-- **What it does:** it lowers the history of every stream, replicas included, by
-  25% a pass, until the store is below 75% of the limit and the disk is more
-  than 15% free. Each subject keeps its newest messages, so current state is
-  never lost, and subjects with less history than the cap are untouched.
-- **The floor:** history never goes below 100 messages per subject. If the store
-  is still short of space there, it stops and reports it in `storeHealth`. With
-  `--storeMaxMsgsPerSubject -1` (unlimited) the store cannot trim, and reports
-  that instead.
-- **What it keeps:** the lowered value is saved as the `storeMsgsPerSubject`
-  point on the root node, so it holds across a restart and shows upstream. The
-  store never raises it. To let history grow again after freeing space, edit or
-  clear the point; history never goes above `--storeMaxMsgsPerSubject`.
+- **When it starts:** once a minute the store checks the free space on the disk,
+  and trimming starts below 10% free. JetStream's own storage limit is set out
+  of reach: it counts messages before compression, so it would refuse writes on
+  a compressed store while most of the disk was still free.
+- **What it does:** it shortens the age by 5% and sets it on every history
+  stream, replicas included. NATS removes what is now too old. The store waits
+  until NATS has finished, then checks again, until the disk is more than 15%
+  free. The first step starts from the age of the oldest message, so a store
+  that holds a month of history goes from a month to 28.5 days.
+- **What it never removes:** current values. They are in the state streams.
+- **When the store is not the cause:** if the disk is short of more space than
+  the store holds, something else fills it. The store leaves the history alone
+  and reports it in `storeHealth`.
+- **The floor:** the age never goes below one hour. If the store is still short
+  of space there, it stops and reports it in `storeHealth`.
+- **What it keeps:** nothing. The store never raises the age while it runs, and
+  a restart sets every stream back to the configured age, which removes nothing.
+  If the disk is still short of space, the next check continues from the oldest
+  message. `storeAge` shows the shortened age meanwhile.
 
 Each step is logged:
 
 ```
-STORE: trimming, store 1.8 MB of 2.1 MB: 2000 -> 1500 points per subject
-STORE: trimming done, store 1.3 MB of 2.1 MB: 266 points per subject
+STORE: trimming, disk 912.4 MB free of 14890.2 MB, store 9180.3 MB on disk, 36244.8 MB before compression: history kept 30d -> 28d12h0m0s
+STORE: trimming done, disk 2260.1 MB free of 14890.2 MB: history kept 27d1h48m0s
 ```
 
 The store trims only when it runs an embedded NATS server, since that is where
 it can measure its space.
+
+### Removing history with siot stopped
+
+`siot store trim` removes old history from a store while siot is stopped. Use it
+when an instance cannot start or stay up, such as one with a full disk.
+
+```
+systemctl stop siot
+SIOT_DATA=/var/lib/siot siot store trim -olderThan 30d -dryRun
+SIOT_DATA=/var/lib/siot siot store trim -olderThan 30d
+systemctl start siot
+```
+
+- **What it starts:** only the embedded NATS server, with no network listeners.
+  The store, the clients, the HTTP API, and sync do not run.
+- **What it removes:** history older than the age, by the same means as the
+  trimmer: it sets the age on each history stream and waits for NATS. Current
+  values are kept.
+- **`-dryRun`** reports how many messages each stream would lose and changes
+  nothing.
+- **A store in use is refused.** The server and this command take a lock on the
+  data directory (`siot.lock`), so the command exits if siot is still running.
+- **A stream it skips:** one whose current values are not yet in a state stream,
+  which is a store that has not started since upgrading. Start siot once first.
+- **Afterward:** the next start sets the configured age again, which removes
+  nothing more. Set a shorter `--storeMaxAge` if the store should stay smaller.
+
+```
+opened the store in 20ms
+before: 5183.2 MB on disk, 20021.3 MB before compression
+inst_A_A: 6638856 of 20002017 messages are older than 30d (oldest 2026-08-14 09:12), removing
+inst_A_A: 11273893 messages kept
+after: 2922.9 MB on disk, 11285.2 MB before compression
+```
+
+Messages keep aging while the command runs, so it can remove more than it
+counted first.
 
 ### Compression
 
@@ -283,6 +340,26 @@ The JetStream file store fsyncs on a 2-minute interval by default.
 `--storeSyncInterval` (or `SIOT_STORE_SYNC_INTERVAL`) accepts a Go duration to
 shorten that window, or `always` to fsync every write, for edge devices with
 unreliable power, at a write-throughput cost.
+
+### Start-up times
+
+A start has two stages that grow with the store, and each is timed:
+
+- **NATS opens the store.** The embedded server recovers every stream before it
+  accepts connections. An unclean stop makes this longer, since NATS rebuilds
+  its index.
+- **SIOT loads current values.** The store reads every
+  [state stream](#state-streams) into its caches before it serves requests.
+
+Both are logged, and recorded in seconds on the root node as `storeStartNats`
+and `storeStartLoad`, shown as **Store start** on the instance. The points sync
+upstream and keep their history, so a start that slows as the store grows shows
+as a trend.
+
+```
+NATS server opened the store in 1.204s
+STORE: loaded current values in 312ms: 4 streams, 1830 subjects
+```
 
 ## Message and payload limits
 

@@ -211,41 +211,37 @@ func TestAuthSpike(t *testing.T) {
 	}
 	it.Stop()
 
-	// snapshot: current values on snap.X.X.>, read from inst_X_R through
-	// an ephemeral last-per-subject consumer
-	snapSub, err := full.SubscribeSync("snap.>")
-	if err != nil {
-		t.Fatal("subscribe snapshots:", err)
+	// current values: read from the state stream state_X_R through an
+	// ephemeral consumer that takes no acknowledgments
+	if _, err := jsFull.CreateStream(ctx, jetstream.StreamConfig{
+		Name: "state_X_R", Subjects: []string{"state.X.R.>"}, MaxMsgsPerSubject: 1,
+	}); err != nil {
+		t.Fatal("upstream create state stream:", err)
 	}
-	if err := full.Flush(); err != nil {
-		t.Fatal(err)
+	if _, err := jsFull.Publish(ctx, "state.X.R.n1.p.value.0", []byte("1")); err != nil {
+		t.Fatal("upstream publish state:", err)
 	}
-	if err := dev.Publish("snap.X.X.n1.p.value.0", []byte("1")); err != nil {
-		t.Fatal("device publish snapshot:", err)
-	}
-	if err := dev.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	if m, err := snapSub.NextMsg(time.Second); err != nil || m.Subject != "snap.X.X.n1.p.value.0" {
-		t.Fatalf("device snapshot did not arrive: %v %v", m, err)
-	}
-	snapCons, err := src.CreateConsumer(ctx, jetstream.ConsumerConfig{
-		DeliverPolicy:     jetstream.DeliverLastPerSubjectPolicy,
+	start := time.Now().Add(-time.Minute)
+	stateCons, err := jsDev.CreateConsumer(ctx, "state_X_R", jetstream.ConsumerConfig{
+		DeliverPolicy:     jetstream.DeliverByStartTimePolicy,
+		OptStartTime:      &start,
 		AckPolicy:         jetstream.AckNonePolicy,
-		FilterSubject:     "inst.X.R.>",
 		InactiveThreshold: time.Second,
 	})
 	if err != nil {
-		t.Fatal("device create snapshot consumer:", err)
+		t.Fatal("device create state consumer:", err)
 	}
-	snapIt, err := snapCons.Messages()
+	batch, err := stateCons.FetchNoWait(256)
 	if err != nil {
-		t.Fatal("device snapshot messages:", err)
+		t.Fatal("device state fetch:", err)
 	}
-	if _, err := snapIt.Next(); err != nil {
-		t.Fatal("device snapshot next:", err)
+	got := 0
+	for range batch.Messages() {
+		got++
 	}
-	snapIt.Stop()
+	if err := batch.Error(); err != nil || got != 1 {
+		t.Fatalf("device read %v state messages, expected 1: %v", got, err)
+	}
 
 	// the plain requests sync makes
 	for _, subj := range []string{"nodes.root.all", "nodes.all.X"} {
@@ -299,16 +295,21 @@ func TestAuthSpike(t *testing.T) {
 	if _, err := dev.Request("auth.deviceSign", nil, 300*time.Millisecond); err == nil {
 		t.Fatal("expected device sign request to fail")
 	}
-	for _, subj := range []string{"snap.Y.Y.n1.p.value.0", "snap.X.R.n1.p.value.0"} {
-		if err := dev.Publish(subj, []byte("x")); err != nil {
-			t.Fatal(err)
-		}
+	// a device reads state streams; it writes to none, and reads only
+	// the one for what the upstream wrote into its boundary
+	if _, err := jsDev.Publish(short(), "state.X.R.n1.p.value.0", []byte("x"),
+		jetstream.WithRetryAttempts(0)); err == nil {
+		t.Fatal("expected publish into a state stream to fail")
 	}
-	if err := dev.Flush(); err != nil {
-		t.Fatal(err)
+	if _, err := jsFull.CreateStream(ctx, jetstream.StreamConfig{
+		Name: "state_X_Y", Subjects: []string{"state.X.Y.>"}, MaxMsgsPerSubject: 1,
+	}); err != nil {
+		t.Fatal("upstream create state stream for another origin:", err)
 	}
-	if m, err := snapSub.NextMsg(300 * time.Millisecond); err == nil {
-		t.Fatalf("snapshot outside the device's own stream landed: %v", m.Subject)
+	if _, err := jsDev.CreateConsumer(short(), "state_X_Y", jetstream.ConsumerConfig{
+		AckPolicy: jetstream.AckNonePolicy, InactiveThreshold: time.Second,
+	}); err == nil {
+		t.Fatal("expected a consumer on another origin's state stream to fail")
 	}
 	if _, err := dev.SubscribeSync("p.>"); err == nil {
 		dev.Flush()

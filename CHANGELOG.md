@@ -11,6 +11,64 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-24
+
+### Added
+
+- **`siot store trim -olderThan 30d` removes old history while siot is
+  stopped.** Use it to free space on an instance that cannot start or stay up;
+  `-dryRun` reports what it would remove. Current values are kept. See the
+  [store reference](docs/ref/store.md#removing-history-with-siot-stopped).
+- **Only one siot uses a data directory at a time.** A second one started on the
+  same `SIOT_DATA` now exits with a message.
+- **Each start records how long it took.** The `storeStartNats` and
+  `storeStartLoad` points on the root node, and the log, give the time NATS took
+  to open the store and the time SIOT took to load current values. See
+  [start-up times](docs/ref/store.md#start-up-times).
+
+### Changed
+
+- **History is kept by age, one year by default.** `--storeMaxAge` (or
+  `SIOT_STORE_MAX_AGE`) sets it, as `90d`, `36h`, or `unlimited`. After
+  upgrading, history older than a year is removed unless a longer age is set;
+  current values are always kept. See the
+  [store reference](docs/ref/store.md#retention-and-durability).
+- **A store short of disk space shortens its history a little at a time.** It
+  keeps 5% less each step until space is free again, never loses a current
+  value, and leaves the history alone when something else fills the disk. The
+  `storeAge` point shows how long history is kept, on the instance and upstream.
+- **Current values are kept in their own streams, and start-up loads them from
+  there.** Each stream of history now has a state stream holding the newest
+  message of each subject, so a start no longer reads the history. The first
+  start after upgrading copies the current values across once, which takes about
+  as long as a start did before. Each point is now written to disk twice. See
+  [state streams](docs/ref/store.md#state-streams).
+- **Sync stores the current values it sends ahead of a backlog.** They are read
+  from the state stream and sent before the history, so a value whose history
+  has aged out still reaches the other side. Upgrade both sides: an instance
+  syncing with an older version catches up from the history alone.
+- **A large store no longer stops siot at start-up.** The start-up deadline now
+  begins once the store has loaded.
+- **The `natsServer` metrics report the store's size on disk in place of its
+  limit.** `metricNatsServerStoreDisk` replaces `metricNatsServerStoreMax`, and
+  `metricNatsServerStoreBytes` is the size before compression.
+
+### Removed
+
+- **`--storeMaxMsgsPerSubject`, `SIOT_STORE_MAX_MSGS_PER_SUBJECT`, and the
+  `storeMsgsPerSubject` point are removed.** History is kept by age with
+  `--storeMaxAge`. An instance started with the old flag does not start, so
+  remove it from the service file when upgrading.
+
+### Fixed
+
+- **Trimming no longer stalls a large store or runs it out of memory.** The
+  store removes its oldest history, which costs little at any size, in place of
+  thinning every subject.
+- **Trimming no longer starts on a store that has room.** JetStream counts
+  messages before compression, so a compressed store appeared nearly full while
+  most of the disk was free. The store now trims on free disk space alone.
+
 ## [0.37.0] - 2026-12-23
 
 ### Added

@@ -103,7 +103,7 @@
   <text x="535" y="538" text-anchor="middle" class="small">6  reconnect: durable consumers resume</text>
   <path class="edge c-purple" d="M370,600 L700,600" marker-end="url(#arrow-purple)" marker-start="url(#arrow-purple)"/>
   <rect class="label-bg" x="410.11" y="567" width="249.78" height="32" rx="3"/>
-  <text text-anchor="middle" class="small"><tspan x="535" y="576">7  current values first, then new points</tspan><tspan x="535" y="590">(snap. subjects, until the history catches up)</tspan></text>
+  <text text-anchor="middle" class="small"><tspan x="535" y="576">7  current values first, then the history</tspan><tspan x="535" y="590">(from the state stream, when there is a backlog)</tspan></text>
   <path class="edge" d="M370,652 L700,652" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
   <rect class="label-bg" x="441.57" y="633" width="186.86" height="18" rx="3"/>
   <text x="535" y="642" text-anchor="middle" class="small">8  alongside: the backlog, in order</text>

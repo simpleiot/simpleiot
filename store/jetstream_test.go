@@ -638,25 +638,25 @@ func TestDbJetStreamSubtreeMoveIntoBoundary(t *testing.T) {
 	}
 }
 
-// TestDbJetStreamDefaultRetention verifies streams get the default
-// per-subject retention when none is configured.
+// TestDbJetStreamDefaultRetention verifies a history stream keeps a year by
+// default, with no limit on messages per subject, and that its state stream
+// has no age limit.
 func TestDbJetStreamDefaultRetention(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()
 
 	rootID := db.rootNodeID()
 
-	s, err := db.js.Stream(context.Background(), streamName(rootID, rootID))
-	if err != nil {
-		t.Fatal("Error getting stream:", err)
+	cfg := streamConfig(t, db, streamName(rootID, rootID))
+	if cfg.MaxAge != defaultMaxAge || cfg.MaxMsgsPerSubject > 0 {
+		t.Fatalf("history keeps %v and %v messages per subject, want %v and no limit",
+			cfg.MaxAge, cfg.MaxMsgsPerSubject, defaultMaxAge)
 	}
-	info, err := s.Info(context.Background())
-	if err != nil {
-		t.Fatal("Error getting stream info:", err)
-	}
-	if info.Config.MaxMsgsPerSubject != defaultMaxMsgsPerSubject {
-		t.Fatalf("default retention = %v, want %v",
-			info.Config.MaxMsgsPerSubject, defaultMaxMsgsPerSubject)
+
+	cfg = streamConfig(t, db, client.StateStreamName(rootID, rootID))
+	if cfg.MaxAge != 0 || cfg.MaxMsgsPerSubject != 1 {
+		t.Fatalf("state stream has age %v and %v messages per subject, want no age and 1",
+			cfg.MaxAge, cfg.MaxMsgsPerSubject)
 	}
 }
 
@@ -665,30 +665,33 @@ func TestDbJetStreamDefaultRetention(t *testing.T) {
 func TestRetentionDescription(t *testing.T) {
 	tests := []struct {
 		desc   string
-		config int64
+		config time.Duration
 		exp    string
+		age    time.Duration
 	}{
 		{
 			desc:   "unconfigured reports the default",
 			config: 0,
-			exp: "20000 points per subject (default); current state is " +
-				"always preserved",
+			exp:    "history kept 365d (default); current values are always kept",
+			age:    defaultMaxAge,
 		},
 		{
-			desc:   "a configured limit is reported",
-			config: 20000,
-			exp:    "20000 points per subject; current state is always preserved",
+			desc:   "a configured age is reported",
+			config: 90 * 24 * time.Hour,
+			exp:    "history kept 90d; current values are always kept",
+			age:    90 * 24 * time.Hour,
 		},
 		{
 			desc:   "unlimited is reported as such",
 			config: -1,
-			exp:    "unlimited points per subject",
+			exp:    "history kept without limit",
+			age:    0, // JetStream spells unlimited as zero
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.desc, func(t *testing.T) {
-			db := &DbJetStream{cfg: JsConfig{MaxMsgsPerSubject: test.config}}
+			db := &DbJetStream{cfg: JsConfig{MaxAge: test.config}}
 
 			if got := db.retentionDescription(); got != test.exp {
 				t.Errorf("description = %q, want %q", got, test.exp)
@@ -696,15 +699,8 @@ func TestRetentionDescription(t *testing.T) {
 
 			// the description has to agree with what streams are given, or
 			// the log tells the operator something that is not true
-			want := test.config
-			if want == 0 {
-				want = defaultMaxMsgsPerSubject
-			} else if want < 0 {
-				want = 0 // JetStream spells unlimited as zero
-			}
-
-			if got := db.maxMsgsForStream(""); got != want {
-				t.Errorf("stream limit = %v, want %v", got, want)
+			if got := db.configuredAge(); got != test.age {
+				t.Errorf("stream age = %v, want %v", got, test.age)
 			}
 		})
 	}
@@ -727,7 +723,7 @@ func TestDbJetStreamReplicaPolicy(t *testing.T) {
 		ns.Shutdown()
 	}()
 
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 7})
+	db, err := NewJetStreamDb(nc, "", JsConfig{MaxAge: 48 * time.Hour})
 	if err != nil {
 		t.Fatal("Error creating JetStream db:", err)
 	}
@@ -750,7 +746,7 @@ func TestDbJetStreamReplicaPolicy(t *testing.T) {
 		s, err := db.js.Stream(ctx, streamName("boundary-b", "origin-o"))
 		if err == nil {
 			info, err := s.Info(ctx)
-			if err == nil && info.Config.MaxMsgsPerSubject == 7 &&
+			if err == nil && info.Config.MaxAge == 48*time.Hour &&
 				info.Config.Compression == jetstream.S2Compression {
 				break
 			}
@@ -1014,84 +1010,6 @@ func TestDbJetStreamCompressionOnExistingStream(t *testing.T) {
 
 	t.Logf("stream holds %v msgs, %v bytes after enabling compression",
 		info.State.Msgs, info.State.Bytes)
-}
-
-// TestDbJetStreamRetention verifies per-subject retention drops old
-// messages of a frequently-written subject while preserving the tips
-// of rarely-written subjects (config points).
-func TestDbJetStreamRetention(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "siot-js-test-*")
-	if err != nil {
-		t.Fatal("Error creating temp dir:", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	ns, nc := newTestNatsServer(t, tmpDir)
-	defer func() {
-		nc.Close()
-		ns.Shutdown()
-	}()
-
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 5})
-	if err != nil {
-		t.Fatal("Error creating JetStream db:", err)
-	}
-
-	rootID := db.rootNodeID()
-
-	// description is written once (a rarely-written config subject)
-	err = db.nodePoints(rootID, data.Points{
-		data.NewPointString(data.PointTypeDescription, "", "retention test"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// value is written many times (a fast-changing subject)
-	base := time.Now()
-	for i := range 20 {
-		p := data.NewPointFloat(data.PointTypeValue, "", float64(i))
-		p.Time = base.Add(time.Duration(i) * time.Millisecond)
-		err = db.nodePoints(rootID, data.Points{p})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	ctx := context.Background()
-	s, err := db.js.Stream(ctx, streamName(rootID, rootID))
-	if err != nil {
-		t.Fatal("Error getting stream:", err)
-	}
-
-	valueSubject := nodePointSubject(rootID, rootID, rootID, data.PointTypeValue, "0")
-	info, err := s.Info(ctx, jetstream.WithSubjectFilter(valueSubject))
-	if err != nil {
-		t.Fatal("Error getting stream info:", err)
-	}
-	if n := info.State.Subjects[valueSubject]; n > 5 {
-		t.Fatal("retention did not limit value subject, count:", n)
-	}
-
-	// tip of the fast subject is the latest write
-	msg, err := s.GetLastMsgForSubject(ctx, valueSubject)
-	if err != nil {
-		t.Fatal("Error getting value tip:", err)
-	}
-	pts, err := data.DecodePoints(msg.Data)
-	if err != nil || len(pts) < 1 {
-		t.Fatal("Error decoding value tip:", err)
-	}
-	if pts[0].Val() != 19 {
-		t.Fatal("value tip is not the latest write:", pts[0].Val())
-	}
-
-	// the rarely-written config subject is preserved
-	descSubject := nodePointSubject(rootID, rootID, rootID, data.PointTypeDescription, "0")
-	_, err = s.GetLastMsgForSubject(ctx, descSubject)
-	if err != nil {
-		t.Fatal("description tip lost under retention:", err)
-	}
 }
 
 func TestDbJetStreamTombstoneDeleteUndelete(t *testing.T) {
@@ -1579,11 +1497,12 @@ func TestDbJetStreamDeliveryFanOut(t *testing.T) {
 	}
 }
 
-// TestDbJetStreamReplicaStartsAtTips checks that a replica consumer starts
-// at the last message of each subject instead of replaying the stream. The
-// caches only hold tips, and a replay of a large replica took minutes of CPU
-// at every start. Points written after the consumer starts still arrive.
-func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
+// TestDbJetStreamReplicaStartsAfterState checks that a replica's current
+// values are read from its state stream, and that its consumer starts after
+// the history they cover instead of replaying the stream. The caches only
+// hold tips, and a replay of a large replica took minutes of CPU at every
+// start. Points written after the consumer starts still arrive.
+func TestDbJetStreamReplicaStartsAfterState(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()
 
@@ -1637,18 +1556,34 @@ func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
 		for ci := range lister.Info() {
 			info = ci
 		}
-		if info != nil && info.NumPending == 0 && info.Delivered.Consumer > 0 {
+		if info != nil {
 			break
 		}
 		if time.Since(start) > 10*time.Second {
-			t.Fatalf("replica consumer did not catch up: %+v", info)
+			t.Fatal("replica consumer did not start")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if info.Delivered.Consumer != 3 {
-		t.Errorf("replica consumer delivered %v messages, expected the 3 subject tips",
+	// the edge, the history, and the description
+	if want := uint64(history + 3); info.Config.OptStartSeq != want {
+		t.Errorf("replica consumer starts at %v, expected %v, after the history",
+			info.Config.OptStartSeq, want)
+	}
+	if info.Delivered.Consumer != 0 {
+		t.Errorf("replica consumer delivered %v messages of history, expected none",
 			info.Delivered.Consumer)
+	}
+
+	// the current values came from the state stream
+	db.pointMu.Lock()
+	got := map[string]float64{}
+	for _, p := range db.pointCache[nodeID] {
+		got[p.Type] = p.Val()
+	}
+	db.pointMu.Unlock()
+	if got[data.PointTypeValue] != history-1 || got[data.PointTypeDescription] != 1 {
+		t.Errorf("current values are %v, expected the newest of each subject", got)
 	}
 
 	// a point written after the consumer started is merged
@@ -1674,12 +1609,11 @@ func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
 	}
 }
 
-// TestDbJetStreamSnapshot checks the snapshot messages a sync pump sends
-// ahead of its history. A snapshot updates the cache and is broadcast; the
-// older history that follows, and the history copy of the snapshot itself,
-// change nothing and are not broadcast; and a snapshot claiming this
-// instance as its origin is dropped.
-func TestDbJetStreamSnapshot(t *testing.T) {
+// TestDbJetStreamCurrentValueAhead checks the current values a sync pump
+// stores ahead of its history. The current value updates the cache and is
+// broadcast; the older history that follows, and the history copy of the
+// value itself, change nothing and are not broadcast.
+func TestDbJetStreamCurrentValueAhead(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()
 
@@ -1704,12 +1638,6 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 
 	rm := db.runReplicaManager()
 	defer rm.Stop()
-
-	snapSub, err := db.nc.Subscribe(client.SnapshotPrefix+".>", db.handleSnapshot)
-	if err != nil {
-		t.Fatal("Error subscribing to snapshots:", err)
-	}
-	defer func() { _ = snapSub.Unsubscribe() }()
 
 	// count what reaches local clients for the node
 	var bmu sync.Mutex
@@ -1766,13 +1694,13 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 	storage := nodePointSubject(downID, downID, nodeID, data.PointTypeValue, "")
 	base := time.Now().Add(-time.Hour)
 
-	// the snapshot carries the newest value
-	if err := db.nc.Publish(client.SubjectSnapshot(storage), point(48, base.Add(48*time.Second))); err != nil {
-		t.Fatal("Error publishing snapshot:", err)
+	// the newest value arrives first
+	if _, err := db.js.Publish(ctx, storage, point(48, base.Add(48*time.Second))); err != nil {
+		t.Fatal("Error publishing current value:", err)
 	}
-	waitFor("snapshot merge", func() bool { return value() == 48 })
+	waitFor("current value merge", func() bool { return value() == 48 })
 
-	// the history follows: an older point, then the snapshot point itself
+	// the history follows: an older point, then the same point again
 	if _, err := db.js.Publish(ctx, storage, point(41, base.Add(41*time.Second))); err != nil {
 		t.Fatal("Error publishing history:", err)
 	}
@@ -1788,25 +1716,16 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 		return delivered >= ack.Sequence
 	})
 
-	// a snapshot claiming this instance as its origin is dropped
-	self := db.meta.RootID
-	own := nodePointSubject(downID, self, nodeID, data.PointTypeValue, "")
-	if err := db.nc.Publish(client.SubjectSnapshot(own), point(99, time.Now())); err != nil {
-		t.Fatal("Error publishing snapshot:", err)
-	}
-	if err := db.nc.Flush(); err != nil {
-		t.Fatal("Error flushing:", err)
-	}
 	time.Sleep(200 * time.Millisecond)
 
 	if v := value(); v != 48 {
-		t.Errorf("value is %v, expected the snapshot's 48", v)
+		t.Errorf("value is %v, expected the current value 48", v)
 	}
 
 	bmu.Lock()
 	defer bmu.Unlock()
 	if len(broadcast) != 1 || broadcast[0] != 48 {
-		t.Errorf("broadcast %v, expected only the snapshot [48]", broadcast)
+		t.Errorf("broadcast %v, expected only the current value [48]", broadcast)
 	}
 }
 

@@ -198,9 +198,15 @@ Used in the [Python client README](../../python/).
 
 Used in the [JavaScript client README](../../js/simpleiot-js/).
 
+### Store retention
+
+![the settings and commands that set how long history is kept, their defaults, and where the age in effect shows](images/store-retention.svg)
+
+Used in [Store](store.md#retention-and-durability).
+
 ### Store trimming
 
-![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
+![the trimmer shortening the age when the disk runs short of space](images/store-trim.svg)
 
 Used in [Store](store.md#trimming-when-space-runs-short).
 
@@ -242,13 +248,7 @@ Used in [Synchronization](sync.md).
 
 ### Catch-up with current values first
 
-![the hub receives current values and new points ahead of the backlog](images/sync-catchup.svg)
-
-Used in [Synchronization](sync.md).
-
-### Snapshot alongside the history
-
-![the push pump forwards snapshot messages alongside the history](images/sync-snapshot-flow.svg)
+![the hub receives current values ahead of the backlog](images/sync-catchup.svg)
 
 Used in [Synchronization](sync.md).
 

@@ -116,44 +116,42 @@ the durable consumers resume and deliver only the backlog.
 
 **Current values come first.** A day of 1 Hz data can take hours to cross a slow
 link, and without help the other side would show stale values until the backlog
-reached them. So while a pump's durable consumer has a backlog, a snapshot runs
-alongside it:
+reached them. A value that has not changed for longer than history is kept is no
+longer in the history at all. So when a pump's durable consumer has a backlog,
+the pump sends current values before it:
 
-- An ephemeral consumer on the same stream delivers the newest message on each
-  subject, then each new message as it is written.
-- The pump forwards each one above the durable consumer's ack floor as a core
-  NATS message on `snap.<boundary>.<origin>.…`, the storage subject with `snap`
-  in place of `inst`. Subjects that did not change while offline are not sent.
-- The receiving store merges a snapshot message into its caches and broadcasts
-  it like a replica message, but never stores it, so a replica stream's last
-  message per subject is still the current value. A snapshot that claims the
-  receiving instance as its origin is dropped.
-- The history follows in order, as before, and carries every snapshot message
-  again. That copy changes nothing, since a tip is replaced only by a newer
+- The pump reads the stream's [state stream](store.md#state-streams), which
+  holds the newest message of each subject, through an ephemeral consumer.
+- It publishes each one to the receiving side on its storage subject, like the
+  history, so the receiving side stores it. Subjects that did not change while
+  offline are not sent: the pump asks for values stored since the first message
+  of its backlog.
+- When history has aged out since the last session, the pump sends every current
+  value. A subject whose only message aged out reaches the other side this way.
+- The history follows in order, as before. It carries the same values again, and
+  that copy changes nothing, since a current value is replaced only by a newer
   point.
-- When the history has caught up, the snapshot stops and the history alone keeps
-  the other side current.
+- A backlog that fits in one window of 256 messages is sent as it is, with
+  nothing ahead of it.
 
-![the hub receives current values and new points ahead of the backlog](images/sync-catchup.svg)
+![the hub receives current values ahead of the backlog](images/sync-catchup.svg)
 
-![the push pump forwards snapshot messages alongside the history](images/sync-snapshot-flow.svg)
-
-Each changed subject crosses the link twice per reconnect, and so does each
-point written during catch-up; unchanged subjects cost nothing. An upstream from
-before snapshots refuses the `snap.` subject from a device credential; the pump
-notices on the first message and sends the history only. With the shared token,
-such an upstream accepts the messages and drops them, so they only add traffic
-during catch-up until it is upgraded.
+Each changed subject crosses the link twice per reconnect; unchanged subjects
+cost nothing. A point written during a catch-up arrives with the history. While
+the history catches up, the receiving side's state stream holds an older value
+for a subject that is still changing; its caches keep the newest. An instance
+from before state streams has none to read, and the pump then sends the history
+only.
 
 Two kinds of consumers see the backlog differently:
 
 - **State clients** (rules, protocol clients, the UI) should not see a replay of
-  stale intermediate values. They get the current value from the snapshot, and
-  the older history that follows is not broadcast. A rule that reacts to a
-  short-lived condition inside the backlog does not fire for it on the receiving
-  side; the sending instance's own rules evaluated it live. When a store starts
-  with a backlog in a replica stream, it also holds re-broadcasts until its
-  replica consumer drains, then emits one message per changed subject.
+  stale intermediate values. They get the current value first, and the older
+  history that follows is not broadcast. A rule that reacts to a short-lived
+  condition inside the backlog does not fire for it on the receiving side; the
+  sending instance's own rules evaluated it live. When a store starts with a
+  backlog in a replica stream, it also holds re-broadcasts until its replica
+  consumer drains, then emits one message per changed subject.
 - **History** needs every point. It is preserved automatically: the replica
   stream receives the full backlog in order with original embedded timestamps,
   so local history stays gap-free (up to each stream's retention limit). The Db

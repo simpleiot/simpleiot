@@ -492,31 +492,34 @@ func isLoopback(addr net.Addr) bool {
 //     request carries a whole configuration
 //   - pull inst_X_R, the stream this instance writes the device's
 //     configuration to, which the store creates when it adopts the device
-//   - send current values ahead of its history while it catches up
-//     (snap.X.X.>), and read inst_X_R the same way through an ephemeral
-//     consumer, which the consumer grants on inst_X_R already cover; the
-//     consumer is left to expire, so no delete is granted
+//   - read the current values of inst_X_R ahead of its history while it
+//     catches up, from the state stream state_X_R through an ephemeral
+//     consumer that takes no acknowledgments; the consumer is left to
+//     expire, so no delete is granted. Its own current values go to
+//     inst.X.X.> like its history.
 //   - receive replies
 //
 // A device never needs p.>, up.>, auth.*, admin.*, or any other instance's
 // streams.
 func devicePermissions(pubKey, deviceID, rootID string) *server.Permissions {
 	X := deviceID
-	own := fmt.Sprintf("inst_%v_%v", X, X)
-	pull := fmt.Sprintf("inst_%v_%v", X, rootID)
+	own := client.HistoryStreamName(X, X)
+	pull := client.HistoryStreamName(X, rootID)
+	pullState := client.StateStreamName(X, rootID)
 
 	pub := []string{
 		"nodes.root.all",
 		"nodes.all." + X,
 		fmt.Sprintf("ep.%v.%v", X, rootID),
 		fmt.Sprintf("inst.%v.%v.>", X, X),
-		fmt.Sprintf("%v.%v.%v.>", client.SnapshotPrefix, X, X),
 		"$JS.API.STREAM.INFO." + own,
 		"$JS.API.STREAM.INFO." + pull,
 		"$JS.API.CONSUMER.CREATE." + pull + ".>",
 		"$JS.API.CONSUMER.INFO." + pull + ".*",
 		"$JS.API.CONSUMER.MSG.NEXT." + pull + ".*",
 		"$JS.ACK." + pull + ".>",
+		"$JS.API.CONSUMER.CREATE." + pullState + ".>",
+		"$JS.API.CONSUMER.MSG.NEXT." + pullState + ".*",
 	}
 
 	return &server.Permissions{
@@ -912,6 +915,13 @@ func (a *authorizer) ensureDeviceStream(deviceID string) error {
 			name)
 		if err := js.DeleteStream(ctx, name); err != nil {
 			return fmt.Errorf("error deleting stream %v: %w", name, err)
+		}
+		// its state stream copies from the stream by sequence, so it
+		// does not carry over to a new one; the store makes another
+		state := client.StateStreamName(deviceID, deviceID)
+		err := js.DeleteStream(ctx, state)
+		if err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
+			return fmt.Errorf("error deleting stream %v: %w", state, err)
 		}
 	case !errors.Is(err, jetstream.ErrStreamNotFound):
 		return fmt.Errorf("error reading stream %v: %w", name, err)

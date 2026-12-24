@@ -56,7 +56,7 @@ type Store struct {
 	pointErrMu   sync.Mutex
 	pointErrLast map[string]time.Time
 
-	// trim lowers per-subject history under space pressure; nil when the
+	// trim shortens how long history is kept when space is short; nil when the
 	// store cannot measure its space
 	trim *trimmer
 }
@@ -75,6 +75,10 @@ type Params struct {
 	// short of space. With neither, it does not trim.
 	StoreUsage UsageFunc
 	DiskUsage  DiskFunc
+	// StartNats is how long the embedded NATS server took to open the
+	// store, reported in storeStartNats. Zero when the server is not
+	// embedded.
+	StartNats time.Duration
 }
 
 // NewStore creates a new NATS client for handling SIOT requests
@@ -112,9 +116,9 @@ func NewStore(p Params) (*Store, error) {
 	}
 
 	if p.StoreUsage != nil || p.DiskUsage != nil {
-		st.trim = newTrimmer(db, p.StoreUsage, p.DiskUsage, func(c int64) error {
+		st.trim = newTrimmer(db, p.StoreUsage, p.DiskUsage, func(age time.Duration) error {
 			return client.SendNodePoint(p.Nc, db.rootNodeID(),
-				data.NewPointFloat(data.PointTypeStoreMsgsPerSubject, "", float64(c)),
+				data.NewPointFloat(data.PointTypeStoreAge, "", age.Seconds()),
 				true)
 		})
 	}
@@ -205,15 +209,11 @@ func (st *Store) Run() error {
 		return fmt.Errorf("subscribe user namespace error: %w", err)
 	}
 
-	// current values a sync pump sends ahead of its history during
-	// catch-up (see handleSnapshot)
-	if st.subscriptions["snapshot"], err = nc.Subscribe(client.SnapshotPrefix+".>", st.db.handleSnapshot); err != nil {
-		return fmt.Errorf("subscribe snapshot error: %w", err)
-	}
-
 	// consume replica streams (remote-origin data) into the caches and
 	// re-broadcast changed tips locally (ADR-7 Stage 3)
 	replicas := st.db.runReplicaManager()
+
+	go st.reportStartTimes()
 
 	stopTrim := make(chan struct{})
 	trimDone := make(chan struct{})
@@ -253,6 +253,23 @@ done:
 	st.db.Close()
 
 	return nil
+}
+
+// reportStartTimes records how long this start took in two points on the
+// root node: the time NATS took to open the store and the time the store took
+// to load current values. Their history shows a start that slows as the store
+// grows.
+func (st *Store) reportStartTimes() {
+	pts := data.Points{
+		data.NewPointFloat(data.PointTypeStoreStartLoad, "", st.db.startLoad.Seconds()),
+	}
+	if st.params.StartNats > 0 {
+		pts = append(pts, data.NewPointFloat(data.PointTypeStoreStartNats, "",
+			st.params.StartNats.Seconds()))
+	}
+	if err := client.SendNodePoints(st.nc, st.db.rootNodeID(), pts, true); err != nil {
+		log.Println("STORE: error recording start-up times:", err)
+	}
 }
 
 // TrimHealth reports a store that is short of space and can trim no

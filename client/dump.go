@@ -77,7 +77,9 @@ func DumpInstance(nc *nats.Conn, o DumpOptions) (string, error) {
 }
 
 // dumpStreams lists the boundary-origin streams backing this instance, which
-// is the quickest way to see which instances it replicates with.
+// is the quickest way to see which instances it replicates with. Each line
+// gives the messages in the history stream and the current values in its
+// state stream.
 func dumpStreams(b *strings.Builder, nc *nats.Conn, rootID string) error {
 	js, err := jetstream.New(nc)
 	if err != nil {
@@ -85,6 +87,16 @@ func dumpStreams(b *strings.Builder, nc *nats.Conn, rootID string) error {
 	}
 
 	ctx := context.Background()
+
+	current := map[string]uint64{}
+	states := js.ListStreams(ctx, jetstream.WithStreamListSubject("state.>"))
+	for si := range states.Info() {
+		current[si.Config.Name] = si.State.Msgs
+	}
+	if err := states.Err(); err != nil {
+		return fmt.Errorf("error listing state streams: %w", err)
+	}
+
 	var lines []string
 	lister := js.ListStreams(ctx, jetstream.WithStreamListSubject("inst.>"))
 	for si := range lister.Info() {
@@ -105,8 +117,9 @@ func dumpStreams(b *strings.Builder, nc *nats.Conn, rootID string) error {
 		}
 
 		lines = append(lines, fmt.Sprintf(
-			"  boundary %v  origin %v  %v msgs  (%v)",
-			boundary, origin, si.State.Msgs, role))
+			"  boundary %v  origin %v  %v msgs  %v current  (%v)",
+			boundary, origin, si.State.Msgs,
+			current[StateStreamName(boundary, origin)], role))
 	}
 	if err := lister.Err(); err != nil {
 		return fmt.Errorf("error listing streams: %w", err)

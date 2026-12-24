@@ -58,6 +58,7 @@ func main() {
 		fmt.Println("  - provision (check provisioning files, or print what they would do)")
 		fmt.Println("  - key (show this instance's device key)")
 		fmt.Println("  - cred (manage device credentials on an upstream)")
+		fmt.Println("  - store (remove old history with siot stopped)")
 		fmt.Println("  - update (update to the latest release)")
 	}
 
@@ -106,10 +107,59 @@ func main() {
 		runKey(args[1:])
 	case "cred":
 		runCred(args[1:])
+	case "store":
+		runStore(args[1:])
 	case "update":
 		runUpdate(args[1:], version)
 	default:
 		log.Fatal("Unknown command; run siot -help for the list")
+	}
+}
+
+// runStore works on the store with siot stopped:
+//
+//	siot store trim -olderThan AGE [-dryRun]
+//
+// trim removes history older than AGE (90d, 36h) from the store in
+// SIOT_DATA. Current values are kept. It recovers an instance that cannot
+// start or stay up, such as one with a full disk.
+func runStore(args []string) {
+	const usage = "usage: siot store trim -olderThan AGE [-dryRun]"
+
+	if len(args) < 1 || args[0] != "trim" {
+		fmt.Println(usage)
+		os.Exit(1)
+	}
+
+	flags := flag.NewFlagSet("store trim", flag.ExitOnError)
+	flagOlderThan := flags.String("olderThan", "",
+		"remove history older than this: days such as 90d, or a duration such as 36h")
+	flagDryRun := flags.Bool("dryRun", false,
+		"report what would be removed and change nothing")
+	_ = flags.Parse(args[1:])
+
+	age, err := server.ParseStoreAge(*flagOlderThan)
+	if err != nil || age <= 0 {
+		if err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println(usage)
+		os.Exit(1)
+	}
+
+	dataDir := os.Getenv("SIOT_DATA")
+	if dataDir == "" {
+		dataDir = "./"
+	}
+
+	err = server.TrimStore(server.StoreTrimOptions{
+		DataDir:   dataDir,
+		OlderThan: age,
+		DryRun:    *flagDryRun,
+		Out:       os.Stdout,
+	})
+	if err != nil {
+		log.Fatal("Error trimming the store: ", err)
 	}
 }
 
@@ -151,13 +201,26 @@ func runServer(args []string, version string, id string) error {
 	}
 	siot.AddClient(clients)
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*9)
+	ctx, cancel := context.WithCancel(context.Background())
 
 	// add check to make sure server started
 	chStartCheck := make(chan struct{})
 	g.Add(func() error {
-		err := siot.WaitStart(ctx)
+		// loading the store is not held to the deadline: its time depends
+		// on how much the store holds
+		if err := siot.WaitLoad(ctx); err != nil {
+			<-chStartCheck
+			return nil
+		}
+
+		startCtx, startCancel := context.WithTimeout(ctx, time.Second*9)
+		defer startCancel()
+		err := siot.WaitStart(startCtx)
 		if err != nil {
+			if ctx.Err() != nil {
+				<-chStartCheck
+				return nil
+			}
 			return errors.New("timeout waiting for SIOT to start")
 		}
 		log.Println("SIOT started")

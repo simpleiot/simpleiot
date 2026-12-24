@@ -30,9 +30,16 @@ func natsStatsPoints(s *server.Server) (data.Points, error) {
 		return p
 	}
 
+	// JetStream counts messages before compression, so the store's files
+	// are measured as well
+	onDisk, err := dirBytes(j.Config.StoreDir)
+	if err != nil {
+		return nil, fmt.Errorf("error measuring the store directory: %w", err)
+	}
+
 	return data.Points{
 		pt(data.PointTypeMetricNatsServerStoreBytes, "0", float64(j.Store)),
-		pt(data.PointTypeMetricNatsServerStoreMax, "0", float64(j.Config.MaxStore)),
+		pt(data.PointTypeMetricNatsServerStoreDisk, "0", float64(onDisk)),
 		pt(data.PointTypeMetricNatsServerAPIErrors, "0", float64(j.API.Errors)),
 		pt(data.PointTypeMetricNatsServerSlowConsumers, "0", float64(v.SlowConsumers)),
 		pt(data.PointTypeMetricNatsServerConnections, "0", float64(v.Connections)),

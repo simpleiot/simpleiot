@@ -14,6 +14,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
 )
 
@@ -26,23 +27,20 @@ type Meta struct {
 
 // JsConfig holds JetStream store tunables.
 type JsConfig struct {
-	// MaxMsgsPerSubject bounds per-subject history in the streams on
-	// this instance; 0 uses the default (20000), -1 means unlimited.
-	// Retention is per subject, so subject tips (current state) are
-	// always preserved, including rarely-updated config points that
-	// time- or size-based policies could silently drop. Changing the
-	// value applies to each existing stream the first time it is
-	// ensured or discovered after restart, and JetStream trims
-	// existing subjects to the new limit.
-	MaxMsgsPerSubject int64
+	// MaxAge is how long history is kept in the streams on this
+	// instance; 0 uses the default (one year), negative means unlimited.
+	// It is the only retention setting. Current values are kept in state
+	// streams, which have no age limit, so a value that has not changed
+	// for longer than this is still there. Changing the value applies to
+	// each existing stream at the next start.
+	MaxAge time.Duration
 
 	// Compression selects the file store compression algorithm: "" uses
 	// the default (s2), "s2" is explicit, and "none" disables it. Point
 	// streams compress unusually well -- the same point type repeats in
 	// every message and keys come from a small set -- so this trades a
-	// little CPU for a large part of the disk. Like MaxMsgsPerSubject,
-	// the value applies to each stream the first time it is ensured or
-	// discovered after restart.
+	// little CPU for a large part of the disk. Like MaxAge, the value
+	// applies to each existing stream at the next start.
 	//
 	// JetStream compresses a block when it seals it, not while it is the
 	// active block being written, so a store that still fits inside its
@@ -60,17 +58,6 @@ const (
 	CompressionS2   = "s2"
 	CompressionNone = "none"
 )
-
-// defaultMaxMsgsPerSubject bounds per-subject history when no retention
-// is configured: about four months of 10-minute data or two weeks of
-// per-minute data, effectively unlimited for rarely-written configuration
-// subjects, and a bounded disk footprint on unattended devices.
-//
-// The default is deliberately generous now that streams are compressed.
-// Four times the history costs well under twice the disk of the earlier
-// uncompressed default, and history that has already wrapped cannot be
-// recovered, so the cheaper mistake is keeping too much.
-const defaultMaxMsgsPerSubject = 20000
 
 // DbJetStream implements the store backend using NATS JetStream with
 // boundary-origin streams (ADR-7): each (boundary, origin instance)
@@ -102,6 +89,9 @@ type DbJetStream struct {
 	// stream per process
 	streamMu sync.Mutex
 	streams  map[string]jetstream.Stream
+	// states caches handles for state streams that exist and are seeded
+	// (see state.go)
+	states map[string]jetstream.Stream
 
 	// held keeps replica stream messages that are not yet in their
 	// boundary, by the node each waits on, then by subject (see
@@ -110,17 +100,15 @@ type DbJetStream struct {
 	held      map[string]map[string]heldReplica
 	heldCount int
 
+	// startLoad is how long loading current values took at start-up
+	startLoad time.Duration
+
 	// health tracks failed writes; see WriteHealth
 	health writeHealth
 
-	// msgCap is the per-subject history in effect when it is below the
-	// configured value, 0 otherwise. The trimmer lowers it when space
-	// runs short, and the storeMsgsPerSubject root point sets it (see
-	// trim.go).
-	msgCap atomic.Int64
-	// trimKick asks the trimmer for a pass now, after a write was refused
-	// for lack of space
-	trimKick chan struct{}
+	// age is the history age limit in effect, in nanoseconds: the
+	// configured age, or the shorter one the trimmer has set (see trim.go)
+	age atomic.Int64
 }
 
 // streamName returns the stream name for a (boundary, origin) pair.
@@ -210,9 +198,10 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		pointOrigin: make(map[string]map[string]string),
 		localPoints: make(map[string]bool),
 		streams:     make(map[string]jetstream.Stream),
+		states:      make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
-		trimKick:    make(chan struct{}, 1),
 	}
+	db.age.Store(int64(db.configuredAge()))
 
 	log.Println("STORE: retention:", db.retentionDescription())
 	log.Println("STORE: compression:", db.compressionDescription())
@@ -227,10 +216,14 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 	// stream's subject tips into the edge and point caches before
 	// serving anything, so the caches are the read path and a partial
 	// entry can never be trusted
-	err = db.loadAllStreams()
+	loadStart := time.Now()
+	streams, subjects, err := db.loadAllStreams()
 	if err != nil {
 		return nil, fmt.Errorf("error loading streams: %v", err)
 	}
+	db.startLoad = time.Since(loadStart)
+	log.Printf("STORE: loaded current values in %v: %v streams, %v subjects",
+		db.startLoad.Round(time.Millisecond), streams, subjects)
 
 	if db.meta.RootID == "" {
 		db.meta.RootID, err = db.initRoot(rootID)
@@ -238,10 +231,6 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 			return nil, fmt.Errorf("error initializing root node: %v", err)
 		}
 	}
-
-	// before any stream is created or updated, so streams keep a cap
-	// lowered before a restart
-	db.initMsgCap()
 
 	if len(db.meta.JWTKey) == 0 {
 		err = db.initJwtKey()
@@ -340,14 +329,25 @@ func (db *DbJetStream) ensureOriginStreamFor(boundaryID, originID string) (jetst
 	}
 
 	ctx := context.Background()
-	s, err := db.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:              name,
-		Subjects:          []string{streamCaptureSubject(boundaryID, originID)},
-		MaxMsgsPerSubject: db.maxMsgsForStream(name),
-		Compression:       db.compressionForStream(name),
-	})
+	s, err := db.js.Stream(ctx, name)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		s, err = db.js.CreateStream(ctx, jetstream.StreamConfig{
+			Name:        name,
+			Subjects:    []string{streamCaptureSubject(boundaryID, originID)},
+			MaxAge:      db.historyAge(),
+			Compression: db.compressionForStream(name),
+		})
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			s, err = db.js.Stream(ctx, name)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("error creating stream %v: %v", name, err)
+	}
+
+	// an existing stream gets its state stream before its age limit
+	if err := db.applyHistoryPolicy(ctx, s); err != nil {
+		return nil, err
 	}
 
 	db.streamMu.Lock()
@@ -355,29 +355,6 @@ func (db *DbJetStream) ensureOriginStreamFor(boundaryID, originID string) (jetst
 	db.streamMu.Unlock()
 
 	return s, nil
-}
-
-// retentionDescription describes the effective retention policy for the log
-// written at startup.
-//
-// The policy is resolved from a flag, an environment variable, and a default,
-// and none of those is otherwise visible once the instance is running. A
-// value set through the environment is the least visible of the three, since
-// it does not appear on the command line the operator typed.
-func (db *DbJetStream) retentionDescription() string {
-	switch {
-	case db.cfg.MaxMsgsPerSubject > 0:
-		return fmt.Sprintf(
-			"%v points per subject; current state is always preserved",
-			db.cfg.MaxMsgsPerSubject)
-
-	case db.cfg.MaxMsgsPerSubject < 0:
-		return "unlimited points per subject"
-	}
-
-	return fmt.Sprintf(
-		"%v points per subject (default); current state is always preserved",
-		defaultMaxMsgsPerSubject)
 }
 
 // compressionForStream resolves the file store compression for a stream.
@@ -407,31 +384,6 @@ func (db *DbJetStream) compressionDescription() string {
 
 	return fmt.Sprintf("s2 (default; %q is not a compression setting)",
 		db.cfg.Compression)
-}
-
-// maxMsgsForStream resolves the per-subject retention limit for a
-// stream by name. Every stream gets the same limit, so history is the
-// same depth everywhere: the configured value, or the lower cap the
-// trimmer or the storeMsgsPerSubject point has set.
-func (db *DbJetStream) maxMsgsForStream(_ string) int64 {
-	configured := db.configuredMaxMsgs()
-	if c := db.msgCap.Load(); c > 0 && (configured == 0 || c < configured) {
-		return c
-	}
-	return configured
-}
-
-// configuredMaxMsgs resolves the configured per-subject limit; 0 means
-// unlimited.
-func (db *DbJetStream) configuredMaxMsgs() int64 {
-	switch {
-	case db.cfg.MaxMsgsPerSubject > 0:
-		return db.cfg.MaxMsgsPerSubject
-	case db.cfg.MaxMsgsPerSubject < 0:
-		// explicitly unlimited
-		return 0
-	}
-	return defaultMaxMsgsPerSubject
 }
 
 // mergePointTip merges a single point into the point cache, applying
@@ -655,8 +607,8 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 
 	// Load existing edge points from this instance's own stream tip
 	var dbPoints data.Points
-	existing, err := s.GetLastMsgForSubject(ctx, subject)
-	if err != nil && !errors.Is(err, jetstream.ErrMsgNotFound) {
+	existing, err := db.lastOwnMsg(ctx, s, subject)
+	if err != nil {
 		return fmt.Errorf("error getting last edge msg for %v: %v", subject, err)
 	}
 	if existing != nil {
@@ -882,34 +834,79 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 }
 
 // purgeNodeSubjects removes a node's subjects (its points and its child
-// edges) from this instance's origin stream for each boundary listed.
+// edges) from this instance's origin stream for each boundary listed, and
+// from that stream's state stream: NATS copies messages to a state stream,
+// not purges. The history goes first, so a stop in between leaves current
+// values that the next purge still finds.
 func (db *DbJetStream) purgeNodeSubjects(nodeID string, boundaries []string) error {
 	ctx := context.Background()
 	self := db.meta.RootID
 
 	for _, b := range boundaries {
-		name := streamName(b, self)
-
-		s, err := db.js.Stream(ctx, name)
-		if errors.Is(err, jetstream.ErrStreamNotFound) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("error getting stream %v: %v", name, err)
-		}
-
 		filter := fmt.Sprintf("inst.%v.%v.%v.>", b, self, nodeID)
-		err = s.Purge(ctx, jetstream.WithPurgeSubject(filter))
-		if err != nil {
-			return fmt.Errorf("error purging %v: %v", filter, err)
+
+		for _, p := range []struct{ name, filter string }{
+			{streamName(b, self), filter},
+			{client.StateStreamName(b, self), client.StateSubject(filter)},
+		} {
+			s, err := db.js.Stream(ctx, p.name)
+			if errors.Is(err, jetstream.ErrStreamNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("error getting stream %v: %v", p.name, err)
+			}
+
+			err = s.Purge(ctx, jetstream.WithPurgeSubject(p.filter))
+			if err != nil {
+				return fmt.Errorf("error purging %v: %v", p.filter, err)
+			}
 		}
 	}
 
 	return nil
 }
 
-func (db *DbJetStream) loadAllStreams() error {
+// lastOwnMsg returns the newest message this instance stored on a subject,
+// nil if there is none. The history stream has it as soon as it is written.
+// A subject whose history has aged out is read from the state stream, which
+// keeps the newest message of every subject.
+func (db *DbJetStream) lastOwnMsg(ctx context.Context, history jetstream.Stream,
+	subject string) (*jetstream.RawStreamMsg, error) {
+
+	msg, err := history.GetLastMsgForSubject(ctx, subject)
+	if err == nil {
+		return msg, nil
+	}
+	if !errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil, err
+	}
+
+	state, err := db.ensureStateStream(ctx, history)
+	if err != nil {
+		return nil, err
+	}
+	msg, err = state.GetLastMsgForSubject(ctx, client.StateSubject(subject))
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil, nil
+	}
+	return msg, err
+}
+
+// loadAllStreams loads the current values of every boundary-origin stream
+// into the caches, and returns how many streams and subjects it read.
+func (db *DbJetStream) loadAllStreams() (streams, subjects int, err error) {
 	ctx := context.Background()
+
+	load := func(cfg jetstream.StreamConfig) {
+		n, err := db.loadStream(cfg)
+		if err != nil {
+			log.Printf("STORE: error loading stream %v: %v", cfg.Name, err)
+			return
+		}
+		streams++
+		subjects += n
+	}
 
 	// streams this instance trusts load first, so the tree a downstream
 	// instance's writes are checked against (see replicaWait) is in place
@@ -923,87 +920,83 @@ func (db *DbJetStream) loadAllStreams() error {
 			replicas = append(replicas, si.Config)
 			continue
 		}
-		err := db.loadStream(si.Config)
-		if err != nil {
-			log.Printf("STORE: error loading stream %v: %v", si.Config.Name, err)
-		}
+		load(si.Config)
 	}
 	if err := lister.Err(); err != nil {
-		return err
+		return streams, subjects, err
 	}
 
 	for _, cfg := range replicas {
-		err := db.loadStream(cfg)
-		if err != nil {
-			log.Printf("STORE: error loading stream %v: %v", cfg.Name, err)
-		}
+		load(cfg)
 	}
 
-	return nil
+	return streams, subjects, nil
 }
 
-// loadStream merges one stream's subject tips into the edge and point
-// caches. It is safe to call concurrently with live writes and more
-// than once per stream (the tip merge is idempotent); Stage 3 uses this
-// same path when a replica stream appears at runtime.
-func (db *DbJetStream) loadStream(cfg jetstream.StreamConfig) error {
-	boundary, origin, ok := streamBoundaryOrigin(cfg)
+// loadStream merges one stream's current values into the edge and point
+// caches, and returns how many subjects it read. The values come from the
+// stream's state stream, then from any history NATS has not copied there
+// yet. It is safe to call concurrently with live writes and more than once
+// per stream (the tip merge is idempotent).
+func (db *DbJetStream) loadStream(cfg jetstream.StreamConfig) (subjects int, err error) {
+	_, origin, ok := streamBoundaryOrigin(cfg)
 	if !ok {
 		// not a boundary-origin stream (e.g. a KV backing stream)
-		return nil
+		return 0, nil
 	}
 
 	ctx := context.Background()
-	s, err := db.js.Stream(ctx, cfg.Name)
+	history, err := db.js.Stream(ctx, cfg.Name)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	db.loadEdgeSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.ep.>", boundary, origin))
-	db.loadPointSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.p.>", boundary, origin))
+	state, err := db.ensureStateStream(ctx, history)
+	if err != nil {
+		return 0, err
+	}
 
-	return nil
+	merge := func(subject string, payload []byte) {
+		db.mergeStoredMsg(subject, payload, origin, false)
+	}
+
+	subjects, next, err := db.readState(ctx, state, merge)
+	if err != nil {
+		return subjects, err
+	}
+
+	_, err = db.readHistoryTail(ctx, history, next, merge)
+
+	return subjects, err
 }
 
-// loadPointSubjects merges the tips of all node point subjects matching
-// filter into the point cache.
-func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter string) {
-	ctx := context.Background()
-
-	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
-	if err != nil {
-		log.Printf("error getting stream info for %v: %v", filter, err)
-		return
+// mergeStoredMsg merges one stored message into the caches, and reports
+// whether it changed a current value. subject is the storage subject:
+// inst.<boundary>.<origin>.<nodeID>.p.<type>.<key> for node points or
+// inst.<boundary>.<origin>.<parentID>.ep.<childID> for edge points.
+func (db *DbJetStream) mergeStoredMsg(subject string, payload []byte, origin string, live bool) bool {
+	if origin != db.meta.RootID {
+		// a replica's messages are checked against its boundary. They
+		// come in no particular order, so one whose node has not been
+		// placed yet is held until it is.
+		return db.mergeReplicaMsg(subject, payload, origin, live)
 	}
 
-	for subject := range info.State.Subjects {
-		// inst.<boundary>.<origin>.<nodeID>.p.<type>.<key>
-		tok := strings.Split(subject, ".")
-		if len(tok) != 7 || tok[4] != "p" {
-			continue
-		}
+	tok := strings.Split(subject, ".")
 
-		msg, err := s.GetLastMsgForSubject(ctx, subject)
-		if err != nil {
-			log.Printf("error getting last msg for %v: %v", subject, err)
-			continue
-		}
+	pts, err := data.DecodePoints(payload)
+	if err != nil {
+		log.Printf("error decoding points from %v: %v", subject, err)
+		return false
+	}
 
-		if origin != db.meta.RootID {
-			db.mergeReplicaMsg(subject, msg.Data, origin, false)
-			continue
-		}
-
-		pts, err := data.DecodePoints(msg.Data)
-		if err != nil {
-			log.Printf("error decoding point from %v: %v", subject, err)
-			continue
-		}
-
+	switch {
+	case len(tok) == 7 && tok[4] == "p":
 		if tok[1] == db.meta.RootID {
 			db.markLocalPoints(tok[3])
 		}
 
+		changed := false
 		for _, p := range pts {
 			if p.Type == "" {
 				p.Type = tok[5]
@@ -1011,58 +1004,14 @@ func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter stri
 			if p.Key == "" {
 				p.Key = tok[6]
 			}
-			db.mergePointTip(tok[3], p, origin)
+			if db.mergePointTip(tok[3], p, origin) {
+				changed = true
+			}
 		}
-	}
-}
+		return changed
 
-// loadEdgeSubjects merges the tips of all edge point subjects matching
-// filter into the edge cache.
-func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter string) {
-	ctx := context.Background()
-
-	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
-	if err != nil {
-		log.Printf("error getting stream info for %v: %v", filter, err)
-		return
-	}
-
-	for subject := range info.State.Subjects {
-		// inst.<boundary>.<origin>.<parentID>.ep.<childID>
-		tok := strings.Split(subject, ".")
-		if len(tok) != 6 || tok[4] != "ep" {
-			continue
-		}
+	case len(tok) == 6 && tok[4] == "ep":
 		parentID, childID := tok[3], tok[5]
-
-		if parentID == "root" && origin != db.meta.RootID {
-			// every instance anchors its own tree with the virtual
-			// "root" parent, so a replica stream carries the edge that
-			// makes its origin a root. Loading it here would give this
-			// instance a second root node (see mergeReplicaMsg, which
-			// applies the same rule on the live path).
-			continue
-		}
-
-		msg, err := s.GetLastMsgForSubject(ctx, subject)
-		if err != nil {
-			log.Printf("error getting edge tip for %v: %v", subject, err)
-			continue
-		}
-
-		if origin != db.meta.RootID {
-			// a replica's edges are checked against its boundary;
-			// subjects come in no particular order, so an edge whose
-			// parent has not been placed yet is held until it is
-			db.mergeReplicaMsg(subject, msg.Data, origin, false)
-			continue
-		}
-
-		pts, err := data.DecodePoints(msg.Data)
-		if err != nil {
-			log.Printf("error decoding edge points from %v: %v", subject, err)
-			continue
-		}
 
 		nodeType := ""
 		for _, p := range pts {
@@ -1072,12 +1021,40 @@ func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter strin
 			}
 		}
 
-		db.edgeCache.MergeEdgePoints(parentID, childID, nodeType, origin, pts)
+		changed := db.edgeCache.MergeEdgePoints(parentID, childID, nodeType, origin, pts)
 		db.releaseReplica(childID)
+		return changed
 	}
+
+	return false
 }
 
-// loadNodePoints merges one node's current points, read from all
+// loadPointSubjects merges the message of each node point subject matching
+// filter in a state stream into the point cache, and returns how many
+// subjects it read.
+func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter string) int {
+	ctx := context.Background()
+
+	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
+	if err != nil {
+		log.Printf("error getting stream info for %v: %v", filter, err)
+		return 0
+	}
+
+	for subject := range info.State.Subjects {
+		msg, err := s.GetLastMsgForSubject(ctx, subject)
+		if err != nil {
+			log.Printf("error getting last msg for %v: %v", subject, err)
+			continue
+		}
+
+		db.mergeStoredMsg(client.StorageSubject(subject), msg.Data, origin, false)
+	}
+
+	return len(info.State.Subjects)
+}
+
+// loadNodePoints merges one node's current points, read from the state
 // streams of its owning boundary, into the point cache.
 func (db *DbJetStream) loadNodePoints(boundary, nodeID string) error {
 	ctx := context.Background()
@@ -1091,13 +1068,18 @@ func (db *DbJetStream) loadNodePoints(boundary, nodeID string) error {
 			continue
 		}
 
-		s, err := db.js.Stream(ctx, si.Config.Name)
+		history, err := db.js.Stream(ctx, si.Config.Name)
 		if err != nil {
 			log.Printf("error getting stream %v: %v", si.Config.Name, err)
 			continue
 		}
+		state, err := db.ensureStateStream(ctx, history)
+		if err != nil {
+			log.Printf("error getting state stream of %v: %v", si.Config.Name, err)
+			continue
+		}
 
-		db.loadPointSubjects(s, o, fmt.Sprintf("inst.%v.%v.%v.p.>", b, o, nodeID))
+		db.loadPointSubjects(state, o, fmt.Sprintf("state.%v.%v.%v.p.>", b, o, nodeID))
 	}
 
 	return lister.Err()
@@ -1429,7 +1411,8 @@ func (db *DbJetStream) reset() error {
 	// Delete all boundary-origin streams
 	streamLister := db.js.ListStreams(ctx)
 	for si := range streamLister.Info() {
-		if strings.HasPrefix(si.Config.Name, "inst_") {
+		if strings.HasPrefix(si.Config.Name, "inst_") ||
+			strings.HasPrefix(si.Config.Name, "state_") {
 			err := db.js.DeleteStream(ctx, si.Config.Name)
 			if err != nil {
 				return fmt.Errorf("error deleting stream %v: %v", si.Config.Name, err)
@@ -1452,6 +1435,7 @@ func (db *DbJetStream) reset() error {
 	db.pointMu.Unlock()
 	db.streamMu.Lock()
 	db.streams = make(map[string]jetstream.Stream)
+	db.states = make(map[string]jetstream.Stream)
 	db.streamMu.Unlock()
 
 	// Preserve root ID and re-initialize

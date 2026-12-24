@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 622" width="900" height="622" role="img" aria-label="Every 15 seconds the store trimmer reads JetStream usage and free disk; under pressure it lowers one per-subject cap by 25 percent, applies it to every stream so only the busiest subjects lose old messages, and records the cap on the root node">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 704" width="900" height="704" role="img" aria-label="Each point is written once to a history stream, and NATS copies it into a state stream that holds one message per subject; an age limit lets NATS expire old history, and when the store is short of space the trimmer shortens that age by one step and waits for NATS to finish, while current state stays in the state stream">
   <!-- Simple IoT diagram style: see docs/ref/documentation.md (Diagrams). -->
   <style>
   :root {
@@ -59,123 +59,107 @@
     <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-orange" d="M0,0 L10,5 L0,10 z"/></marker>
     <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head c-red" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
-  <rect class="bg" width="900" height="622" rx="8"/>
-  <rect class="shape gray" x="20" y="20" width="860" height="582" rx="10"/>
+  <rect class="bg" width="900" height="704" rx="8"/>
+  <rect class="shape gray" x="20" y="20" width="860" height="664" rx="10"/>
   <text class="title" x="32" y="44">📦 SIOT instance</text>
 
-  <!-- inputs -->
-  <rect class="shape purple" x="40" y="62" width="190" height="74" rx="6"/>
-  <text x="135" y="78" text-anchor="middle">JetStream usage</text>
-  <text x="135" y="95" text-anchor="middle" class="small muted">bytes stored, from Jsz</text>
-  <text x="135" y="111" text-anchor="middle" class="small">limit = 0.75 × (free + store)</text>
-  <text x="135" y="125" text-anchor="middle" class="small">set by NATS at each start</text>
-  <rect class="shape orange" x="40" y="146" width="190" height="58" rx="6"/>
-  <text x="135" y="162" text-anchor="middle">Free disk</text>
-  <text x="135" y="178" text-anchor="middle" class="small muted">SIOT_DATA filesystem</text>
-  <text x="135" y="193" text-anchor="middle" class="small">limit: keep 10% of it free</text>
-  <rect class="shape red dashed" x="40" y="214" width="190" height="40" rx="6"/>
-  <text x="135" y="227" text-anchor="middle">Publish refused</text>
-  <text x="135" y="243" text-anchor="middle" class="small muted">error 10023: check now</text>
-  <path class="edge" d="M230,99 H260 M230,175 H260 M230,234 H260 M260,99 V234"/>
-  <path class="edge" d="M260,138 H288" marker-end="url(#arrow)"/>
+  <!-- write -->
+  <rect class="shape yellow" x="40" y="60" width="240" height="46" rx="6"/>
+  <text x="160" y="76" text-anchor="middle" class="bold">Point written</text>
+  <text x="160" y="93" text-anchor="middle" class="small muted">one publish, as today</text>
+  <path class="edge" d="M280,83 H300 V124 H338" marker-end="url(#arrow)"/>
 
   <!-- trimmer -->
-  <rect class="shape blue" x="290" y="110" width="170" height="56" rx="6"/>
-  <text x="375" y="128" text-anchor="middle" class="bold">Trimmer</text>
-  <text x="375" y="147" text-anchor="middle" class="small muted">checks every 15 s</text>
-  <path class="edge" d="M375,166 V198" marker-end="url(#arrow)"/>
+  <rect class="shape blue" x="40" y="126" width="240" height="60" rx="6"/>
+  <text x="160" y="142" text-anchor="middle" class="bold">Trimmer</text>
+  <text x="160" y="159" text-anchor="middle" class="small muted">starts one period after the store loads,</text>
+  <text x="160" y="173" text-anchor="middle" class="small muted">then checks every minute</text>
+  <path class="edge" d="M160,186 V204" marker-end="url(#arrow)"/>
 
-  <!-- decision -->
-  <rect class="shape red" x="275" y="200" width="200" height="92" rx="6"/>
-  <text x="375" y="216" text-anchor="middle" class="bold">Under pressure?</text>
-  <text x="375" y="234" text-anchor="middle" class="small">start: store &gt; 85% of JetStream limit</text>
-  <text x="375" y="248" text-anchor="middle" class="small">or free disk &lt; 10%</text>
-  <text x="375" y="266" text-anchor="middle" class="small">clear: store &lt; 75% of JetStream limit</text>
-  <text x="375" y="280" text-anchor="middle" class="small">and free disk &gt; 15%</text>
+  <rect class="shape red" x="40" y="206" width="240" height="74" rx="6"/>
+  <text x="160" y="222" text-anchor="middle" class="bold">Short of space?</text>
+  <text x="160" y="239" text-anchor="middle" class="small">free disk below 10%</text>
+  <text x="160" y="253" text-anchor="middle" class="small">until it is above 15% again</text>
+  <text x="160" y="269" text-anchor="middle" class="small muted">and the store holds enough to clear it</text>
+  <path class="edge" d="M160,280 V298" marker-end="url(#arrow)"/>
+  <text x="170" y="288" class="small">yes</text>
 
-  <!-- no -->
-  <path class="edge" d="M275,262 H252 V328 H232" marker-end="url(#arrow)"/>
-  <rect class="label-bg" x="240" y="284" width="24" height="16"/>
-  <text x="252" y="292" text-anchor="middle" class="small">no</text>
-  <rect class="shape gray" x="40" y="300" width="190" height="56" rx="6"/>
-  <text x="135" y="318" text-anchor="middle">Leave the cap as is</text>
-  <text x="135" y="337" text-anchor="middle" class="small muted">wait for the next check</text>
+  <rect class="shape blue" x="40" y="300" width="240" height="46" rx="6"/>
+  <text x="160" y="316" text-anchor="middle" class="bold">1. Shorten the age by 5%</text>
+  <text x="160" y="333" text-anchor="middle" class="small muted">on every history stream</text>
+  <path class="edge" d="M280,323 H308 V176 H348" marker-end="url(#arrow)"/>
+  <path class="edge" d="M160,346 V364" marker-end="url(#arrow)"/>
 
-  <!-- yes -->
-  <path class="edge" d="M375,292 V314" marker-end="url(#arrow)"/>
-  <rect class="label-bg" x="381" y="295" width="112" height="16"/>
-  <text x="384" y="303" class="small">yes: lower by 25%</text>
-  <rect class="shape blue" x="275" y="316" width="200" height="72" rx="6"/>
-  <text x="375" y="331" text-anchor="middle" class="bold">cap</text>
-  <text x="375" y="348" text-anchor="middle" class="small muted">never below 100,</text>
-  <text x="375" y="362" text-anchor="middle" class="small muted">applied to every stream,</text>
-  <text x="375" y="376" text-anchor="middle" class="small muted">saved as storeMsgsPerSubject</text>
-  <path class="edge" d="M475,340 H518" marker-end="url(#arrow)"/>
+  <rect class="shape blue" x="40" y="366" width="240" height="46" rx="6"/>
+  <text x="160" y="382" text-anchor="middle" class="bold">2. Wait for NATS to expire</text>
+  <text x="160" y="399" text-anchor="middle" class="small muted">then check again, until space clears</text>
+  <path class="edge dashed" d="M40,389 H30 V323 H38" marker-end="url(#arrow)"/>
+
+  <!-- age, restart, command, floor -->
+  <rect class="shape blue" x="40" y="432" width="240" height="46" rx="6"/>
+  <text x="160" y="448" text-anchor="middle" class="bold">Age limit, the only setting</text>
+  <text x="160" y="465" text-anchor="middle" class="small muted">storeMaxAge, one year by default</text>
+
+  <rect class="shape blue dashed" x="40" y="494" width="240" height="46" rx="6"/>
+  <text x="160" y="510" text-anchor="middle" class="bold">Restart</text>
+  <text x="160" y="527" text-anchor="middle" class="small muted">configured age again, nothing lost</text>
+
+  <rect class="shape blue" x="40" y="556" width="240" height="46" rx="6"/>
+  <text x="160" y="572" text-anchor="middle" class="bold">Something else fills the disk</text>
+  <text x="160" y="589" text-anchor="middle" class="small muted">history left alone, storeHealth reports</text>
+
+  <rect class="shape red" x="40" y="618" width="240" height="46" rx="6"/>
+  <text x="160" y="634" text-anchor="middle" class="bold">Age down to one hour</text>
+  <text x="160" y="651" text-anchor="middle" class="small muted">stop, report in storeHealth</text>
 
   <!-- streams -->
-  <rect class="shape gray" x="520" y="70" width="340" height="282" rx="10"/>
-  <text class="title" x="532" y="94">🗄️ JetStream streams</text>
-  <rect class="shape purple" x="540" y="106" width="300" height="28" rx="14"/>
-  <text x="560" y="120" class="mono">inst_A_A</text>
-  <text x="820" y="120" text-anchor="end" class="small muted">own</text>
-  <rect class="shape purple dashed" x="540" y="142" width="300" height="28" rx="14"/>
-  <text x="560" y="156" class="mono">inst_B_B</text>
-  <text x="820" y="156" text-anchor="end" class="small muted">replica, same cap</text>
-  <text x="690" y="192" text-anchor="middle" class="small muted">each subject keeps its newest cap messages</text>
+  <rect class="shape gray" x="320" y="60" width="540" height="384" rx="10"/>
+  <text class="title" x="332" y="84">🗄️ Two streams per boundary and origin</text>
 
-  <text x="545" y="222" class="mono">p.temp</text>
-  <rect class="shape red dashed" x="600" y="212" width="60" height="20"/>
-  <text x="630" y="222" text-anchor="middle" class="small">dropped</text>
-  <rect class="shape yellow" x="660" y="212" width="180" height="20"/>
-  <text x="750" y="222" text-anchor="middle" class="small">newest kept</text>
+  <rect class="shape purple" x="340" y="110" width="500" height="28" rx="14"/>
+  <text x="360" y="124" class="mono">inst_A_A</text>
+  <text x="820" y="124" text-anchor="end" class="small muted">history: every message</text>
 
-  <text x="545" y="262" class="mono">p.descr</text>
-  <rect class="shape yellow" x="820" y="252" width="20" height="20"/>
-  <text x="812" y="262" text-anchor="end" class="small muted">3 msgs, untouched</text>
+  <rect class="shape red dashed" x="350" y="156" width="56" height="40"/>
+  <rect class="shape red dashed" x="406" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="462" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="518" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="574" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="630" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="686" y="156" width="56" height="40"/>
+  <rect class="shape yellow" x="742" y="156" width="56" height="40"/>
+  <text x="406" y="210" text-anchor="middle" class="small">older than the age</text>
+  <text x="630" y="210" text-anchor="middle" class="small muted">history kept</text>
+  <text x="406" y="226" text-anchor="middle" class="small muted">expired by NATS</text>
 
-  <path class="edge dashed" d="M660,204 V282"/>
-  <text x="660" y="294" text-anchor="middle" class="small">cap</text>
-  <text x="690" y="318" text-anchor="middle" class="small muted">oldest ← messages → newest</text>
+  <path class="edge" d="M700,196 V268" marker-end="url(#arrow)"/>
+  <text x="708" y="230" class="small">copied</text>
+  <text x="708" y="244" class="small">by NATS</text>
 
-  <!-- report -->
-  <path class="edge" d="M440,388 V398 H518" marker-end="url(#arrow)"/>
-    <rect class="shape green" x="520" y="374" width="120" height="48" rx="6"/>
-  <text x="580" y="398" text-anchor="middle">Root node</text>
-  <path class="edge" d="M640,388 H658 M640,412 H658"/>
-  <rect class="shape yellow" x="660" y="374" width="200" height="26" rx="4"/>
-  <text x="760" y="387" text-anchor="middle" class="mono">storeMsgsPerSubject</text>
-  <rect class="shape yellow" x="660" y="404" width="200" height="26" rx="4"/>
-  <text x="760" y="417" text-anchor="middle" class="mono">storeHealth</text>
-  <text x="690" y="452" text-anchor="middle" class="small muted">syncs upstream, so the cloud sees it</text>
+  <rect class="shape purple" x="340" y="270" width="500" height="28" rx="14"/>
+  <text x="360" y="284" class="mono">state_A_A</text>
+  <text x="820" y="284" text-anchor="end" class="small muted">current state: one message per subject</text>
 
-  <!-- floor -->
-  <rect class="shape red" x="520" y="464" width="340" height="40" rx="6"/>
-  <text x="690" y="477" text-anchor="middle">At 100 and still under pressure</text>
-  <text x="690" y="493" text-anchor="middle" class="small muted">stop lowering, report in storeHealth</text>
-  <rect class="shape blue" x="40" y="374" width="210" height="46" rx="6"/>
-  <text x="145" y="390" text-anchor="middle" class="bold">Startup</text>
-  <text x="145" y="407" text-anchor="middle" class="small muted">cap = lower of configured and point</text>
-  <path class="edge" d="M250,397 H300 V390" marker-end="url(#arrow)"/>
-  <rect class="shape blue" x="40" y="430" width="210" height="46" rx="6"/>
-  <text x="145" y="446" text-anchor="middle" class="bold">Point edited</text>
-  <text x="145" y="463" text-anchor="middle" class="small muted">cap = new value: raises or lowers</text>
-  <path class="edge" d="M250,453 H330 V390" marker-end="url(#arrow)"/>
-  <rect class="label-bg" x="336" y="432" width="132" height="16"/>
-  <text x="402" y="440" text-anchor="middle" class="small">the only way to raise</text>
-  <text x="40" y="512" class="small muted">The trimmer only lowers the cap. Editing the point, in the UI or from upstream, is how it goes back up.</text>
+  <rect class="shape yellow" x="350" y="316" width="20" height="20"/>
+  <text x="378" y="326" class="mono">p.temp</text>
+  <rect class="shape yellow" x="450" y="316" width="20" height="20"/>
+  <text x="478" y="326" class="mono">p.flow</text>
+  <rect class="shape yellow" x="550" y="316" width="20" height="20"/>
+  <text x="578" y="326" class="mono">p.descr</text>
+  <text x="830" y="326" text-anchor="end" class="small muted">no age limit</text>
+  <text x="590" y="356" text-anchor="middle" class="small">Start-up and replicas read current state here, without reading history.</text>
 
-  <!-- gauge: store size against the JetStream limit -->
-  <text x="40" y="534" class="small bold">Store size against the JetStream limit, for a limit of 18 GB</text>
-  <rect class="shape yellow" x="40" y="548" width="585" height="18"/>
-  <rect class="shape gray" x="625" y="548" width="78" height="18"/>
-  <text x="664" y="557" text-anchor="middle" class="small">hysteresis</text>
-  <rect class="shape red" x="703" y="548" width="117" height="18"/>
-  <text x="332" y="557" text-anchor="middle" class="small">normal</text>
-  <text x="761" y="557" text-anchor="middle" class="small">trim</text>
-  <path class="edge" d="M625,542 V572"/>
-  <path class="edge" d="M703,538 V572"/>
-  <path class="edge" d="M820,538 V572"/>
-  <text x="703" y="532" text-anchor="middle" class="small">85%: trimming starts (15.3 GB)</text>
-  <text x="620" y="582" text-anchor="end" class="small">75%: trimming stops (13.5 GB)</text>
-  <text x="860" y="582" text-anchor="end" class="small">100%: writes refused (18 GB)</text>
+  <rect class="shape gray dashed" x="340" y="376" width="500" height="48" rx="6"/>
+  <text x="355" y="392" class="small bold">A stream without a state stream yet</text>
+  <text x="355" y="410" class="small muted">SIOT copies the newest message of each subject once. The age limit waits for that.</text>
+
+  <!-- results -->
+  <rect class="shape green" x="320" y="464" width="540" height="200" rx="6"/>
+  <text x="590" y="484" text-anchor="middle" class="bold">What this means</text>
+  <text x="590" y="510" text-anchor="middle" class="small">NATS removes history by age, from the oldest end. SIOT purges nothing for space.</text>
+  <text x="590" y="532" text-anchor="middle" class="small">Expiry cannot remove a current value, which lives in the state stream.</text>
+  <text x="590" y="554" text-anchor="middle" class="small">The state stream stays small, however long the history grows.</text>
+  <text x="590" y="576" text-anchor="middle" class="small">Short of space, the trimmer only shortens the age, one small step at a time.</text>
+  <text x="590" y="598" text-anchor="middle" class="small">Each point is written twice: about four times the disk writes, measured.</text>
+  <text x="590" y="620" text-anchor="middle" class="small">The age in effect is reported in storeAge.</text>
 </svg>

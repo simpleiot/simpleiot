@@ -29,6 +29,7 @@ local.sh
 /test-edge
 device.nkey
 *.nkey
+siot.lock
 /jetstream_/$G/streams
 .claude/worktrees/
 /ui/.svelte-kit

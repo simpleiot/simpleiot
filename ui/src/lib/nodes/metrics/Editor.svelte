@@ -61,7 +61,7 @@
 		metricNatsServerSlowConsumers: { desc: descS("Slow Consumers"), vf: toWhole },
 		metricNatsServerStaleConnections: { desc: descS("Stale Connections"), vf: toWhole },
 		metricNatsServerStoreBytes: { desc: descS("Store MiB"), vf: toMiB },
-		metricNatsServerStoreMax: { desc: descS("Store Limit MiB"), vf: toMiB },
+		metricNatsServerStoreDisk: { desc: descS("Store On Disk MiB"), vf: toMiB },
 		metricSysCPUPercent: { desc: descS("Sys CPU %"), vf: toPercent },
 		metricSysCPUFreq: { desc: descKey("CPU MHz"), vf: toWhole },
 		metricSysCoolingState: { desc: descKey("Cooling State"), vf: toWhole },

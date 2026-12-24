@@ -15,16 +15,30 @@ import (
 // the persistent copy (single-writer streams, see ADR-7).
 const OriginHeader = "Siot-Origin"
 
-// SnapshotPrefix replaces "inst" in a storage subject for the current values
-// a sync pump sends ahead of its history while it catches up:
-// snap.<boundary>.<origin>.<rest>. They are core NATS messages that the
-// receiving store merges into its caches without storing them.
-const SnapshotPrefix = "snap"
+// HistoryStreamName is the name of the stream that keeps the history of a
+// boundary and origin pair. Stream names cannot hold dots, so an underscore
+// separates the two IDs, which never hold one.
+func HistoryStreamName(boundary, origin string) string {
+	return "inst_" + boundary + "_" + origin
+}
 
-// SubjectSnapshot turns a storage subject (inst.<boundary>.<origin>.<rest>)
-// into its snapshot subject.
-func SubjectSnapshot(storageSubject string) string {
-	return SnapshotPrefix + strings.TrimPrefix(storageSubject, "inst")
+// StateStreamName is the name of the stream that keeps the current value of
+// each subject of a boundary and origin pair: the newest message of each
+// subject in its history stream, copied there by the NATS server.
+func StateStreamName(boundary, origin string) string {
+	return "state_" + boundary + "_" + origin
+}
+
+// StateSubject turns a storage subject (inst.<boundary>.<origin>.<rest>)
+// into the subject its copy has in the state stream.
+func StateSubject(storageSubject string) string {
+	return "state" + strings.TrimPrefix(storageSubject, "inst")
+}
+
+// StorageSubject turns a state stream subject back into the storage subject
+// it was copied from.
+func StorageSubject(stateSubject string) string {
+	return "inst" + strings.TrimPrefix(stateSubject, "state")
 }
 
 // SubjectNodePoint constructs a NATS subject for a single node point

@@ -95,10 +95,10 @@ type Options struct {
 	ProvisioningDisable bool
 	// optional ID (must be unique) for this instance, otherwise, one is generated
 	ID string
-	// StoreMaxMsgsPerSubject bounds per-subject history in store
-	// streams; 0 uses the default (20000), -1 means unlimited. Current
-	// state is always preserved.
-	StoreMaxMsgsPerSubject int64
+	// StoreMaxAge is how long the store keeps history; 0 uses the default
+	// (one year), negative means unlimited. Current values are always
+	// kept.
+	StoreMaxAge time.Duration
 	// StoreCompression selects file store compression: "" uses the
 	// default (s2), "s2" is explicit, "none" disables it.
 	StoreCompression string
@@ -115,6 +115,8 @@ type Server struct {
 	nc                 *nats.Conn
 	options            Options
 	natsServer         *server.Server
+	storeUnlock        func()
+	startNats          time.Duration
 	clientTLS          *tls.Config
 	acmeHandler        http.Handler
 	auth               *authorizer
@@ -122,6 +124,9 @@ type Server struct {
 	chNatsClientClosed chan struct{}
 	chStop             chan struct{}
 	chWaitStart        chan struct{}
+	// chStoreLoaded is closed once the store has loaded its current
+	// values, which takes longer as the store grows
+	chStoreLoaded chan struct{}
 }
 
 // checkPortsAvailable returns an error naming the first listener port that is
@@ -191,6 +196,11 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 	auth := newAuthorizer(o.AuthToken, o.DeviceAuth)
 
 	var natsServer *server.Server
+	// releases the lock on the store the embedded server uses
+	storeUnlock := func() {}
+	// how long the embedded server took to start, which is the time
+	// JetStream took to open the store
+	var startNats time.Duration
 	// the loopback client's and WebSocket proxy's configuration for the
 	// listeners, nil when they are in the clear
 	var clientTLS *tls.Config
@@ -217,6 +227,12 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 			jsDir = "jetstream"
 		}
 
+		// one process uses a store at a time
+		storeUnlock, err = lockStore(jsDir)
+		if err != nil {
+			return nil, nil, err
+		}
+
 		natsServer, err = newNatsServer(natsServerOptions{
 			Port:         o.NatsPort,
 			HTTPPort:     o.NatsMonitorPort,
@@ -233,6 +249,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 			SyncAlways:   o.StoreSyncAlways,
 		})
 		if err != nil {
+			storeUnlock()
 			return nil, nil, fmt.Errorf("error setting up nats server: %v", err)
 		}
 
@@ -240,9 +257,13 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		// longer as the store grows. Connecting the client after this keeps
 		// its reconnect limit and the start-up timeouts from running out
 		// during the load.
+		natsStart := time.Now()
 		natsServer.Start()
+		startNats = time.Since(natsStart)
+		log.Printf("NATS server opened the store in %v", startNats.Round(time.Millisecond))
 		if !natsServer.ReadyForConnections(10 * time.Second) {
 			natsServer.Shutdown()
+			storeUnlock()
 			return nil, nil, fmt.Errorf("NATS server failed to start")
 		}
 
@@ -251,6 +272,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		o.NatsWSPort, err = natsWSPort(natsServer)
 		if err != nil {
 			natsServer.Shutdown()
+			storeUnlock()
 			return nil, nil, err
 		}
 	}
@@ -305,12 +327,15 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		nc:                 nc,
 		options:            o,
 		natsServer:         natsServer,
+		storeUnlock:        storeUnlock,
+		startNats:          startNats,
 		clientTLS:          clientTLS,
 		acmeHandler:        acmeHandler,
 		auth:               auth,
 		chNatsClientClosed: chNatsClientClosed,
 		chStop:             make(chan struct{}),
 		chWaitStart:        make(chan struct{}),
+		chStoreLoaded:      make(chan struct{}),
 		clients:            client.NewRunGroup("Server clients"),
 	}, nc, err
 }
@@ -353,6 +378,7 @@ func (s *Server) Run() error {
 	if s.natsServer != nil {
 		g.Add(func() error {
 			s.natsServer.WaitForShutdown()
+			s.storeUnlock()
 			logLS("LS: Exited: nats server")
 			return fmt.Errorf("NATS server stopped")
 		}, func(_ error) {
@@ -374,12 +400,13 @@ func (s *Server) Run() error {
 		Nc:        s.nc,
 		ID:        s.options.ID,
 		JsConfig: store.JsConfig{
-			MaxMsgsPerSubject: o.StoreMaxMsgsPerSubject,
-			Compression:       o.StoreCompression,
+			MaxAge:      o.StoreMaxAge,
+			Compression: o.StoreCompression,
 		},
 	}
 	// the store can only measure its space on an embedded server
 	if s.natsServer != nil {
+		storeParams.StartNats = s.startNats
 		storeParams.StoreUsage = storeUsage(s.natsServer)
 		storeParams.DiskUsage = diskUsage(o.DataDir)
 	}
@@ -395,6 +422,7 @@ func (s *Server) Run() error {
 	if err != nil {
 		log.Fatal("Error creating store: ", err)
 	}
+	close(s.chStoreLoaded)
 
 	siotWaitCtx, siotWaitCancel := context.WithTimeout(context.Background(), time.Second*10)
 
@@ -800,6 +828,19 @@ done:
 // Stop server
 func (s *Server) Stop(_ error) {
 	close(s.chStop)
+}
+
+// WaitLoad waits for the store to load its current values. The time that
+// takes depends on the size of the store, and on the first start after an
+// upgrade that changes how the store is laid out it can be minutes, so a
+// caller that limits how long start-up may take starts counting after this.
+func (s *Server) WaitLoad(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return errors.New("store load canceled")
+	case <-s.chStoreLoaded:
+		return nil
+	}
 }
 
 // WaitStart waits for server to start. Clients should wait for this
