@@ -3,7 +3,7 @@ module github.com/simpleiot/simpleiot
 require (
 	github.com/Wifx/gonetworkmanager/v2 v2.2.0
 	github.com/adrianmo/go-nmea v1.11.0
-	github.com/air-verse/air v1.67.6
+	github.com/air-verse/air v1.68.0
 	github.com/beevik/ntp v1.6.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/cavaliercoder/grab v2.0.0+incompatible
@@ -22,7 +22,7 @@ require (
 	github.com/kevinburke/twilio-go v0.0.0-20260522200016-74f727d55757
 	github.com/kjx98/crc16 v0.0.0-20190915014410-d407ba22e1b5
 	github.com/nats-io/jwt/v2 v2.9.1
-	github.com/nats-io/nats-server/v2 v2.15.3
+	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
 	github.com/nats-io/nkeys v0.5.1
 	github.com/oklog/run v1.2.0
@@ -33,7 +33,7 @@ require (
 	github.com/warthog618/go-gpiocdev v0.10.0
 	go.bug.st/serial v1.8.0
 	go.einride.tech/can v0.17.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/lint v0.0.0-20241112194109-818c5a804067
 	google.golang.org/protobuf v1.36.12
 )

@@ -11,6 +11,11 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Changed
+
+- **Go dependencies are updated to their latest releases**, including NATS
+  server 2.15.4.
+
 ## [0.38.0] - 2026-12-24
 
 ### Added
