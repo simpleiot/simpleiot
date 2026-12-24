@@ -36,8 +36,8 @@ the streams' saved limits had not been lowered yet.
 
 - Trimming starts only when space is really short.
 - Current state and history live in separate streams. Each boundary-origin
-  stream keeps its history, and a second stream mirrors it and keeps one message
-  per subject. This is the layout the NATS maintainers recommend
+  stream keeps its history, and NATS copies it into a second stream that keeps
+  one message per subject. This is the layout the NATS maintainers recommend
   ([nats-server #5811](https://github.com/nats-io/nats-server/issues/5811#issuecomment-5278201314)).
 - History is kept by age only, and NATS removes what is older. No trim can
   remove a current value, because current values are in the other stream
@@ -49,7 +49,7 @@ the streams' saved limits had not been lowered yet.
 - The trimmer saves no state. An age is an absolute limit, so applying it again
   after a crash or restart removes nothing more.
 
-![each point is written to a history stream, which NATS mirrors into a state stream holding one message per subject; when space is short the trimmer shortens the age limit on the history streams and NATS expires the oldest history](images/paced-store-trim.svg)
+![each point is written to a history stream, which NATS copies into a state stream holding one message per subject; when space is short the trimmer shortens the age limit on the history streams and NATS expires the oldest history](images/paced-store-trim.svg)
 
 The phases ship together in one release. The trimmer that lowers the per-subject
 cap is replaced, not repaired, so no phase changes it.
@@ -141,34 +141,91 @@ S2-compressed messages. Run each test under
   confirm it, and that the next start does not run the per-subject pass.
 - Write the results into this plan before starting Phase 3.
 
-**Fallback.** If the write cost or the first fill rules the mirror out, keep one
-stream and carry values forward instead: before history expires, republish the
-newest message of each idle subject with the
-`Nats-Expected-Last-Subject-Sequence` header. That design must first show that
-rules, sync, and history sinks ignore a republished message.
+### Results (2026-12-23)
+
+Measured with `cmd/storefill` and its probes on a store of 20.0 million messages
+in one stream: 500 busy subjects, 2,000 subjects written once and spread through
+the history, 20.0 GB before compression and 5.2 GB on disk. Each run had
+`MemoryMax=600M` unless noted, on a 24-core workstation, so the times are
+shorter than a small host would see. The process held only the NATS server,
+without siot's own memory.
+
+| Operation                                        | Time     | Peak RSS | Longest stall | Disk written |
+| ------------------------------------------------ | -------- | -------- | ------------- | ------------ |
+| Lower the count limit 25% (the 0.37.0 trim)      | 34 s     | 469 MB   | 6.2 s         | 0            |
+| Load current values from history (today's start) | 9 s      | 480 MB   | 12 ms         | 0            |
+| Open the store after `kill -9`                   | 44 s     | 466 MB   |               |              |
+| Fill the state stream as a mirror, no limit      | 2 m 31 s | 2,307 MB | 9 ms          | 25.2 GB      |
+| Fill the state stream as a mirror, 600 MB        | killed   |          |               |              |
+| The same with `GOMEMLIMIT=400MiB`                | 5 m 51 s | 461 MB   | 49 ms         | 25.4 GB      |
+| Seed the state stream from each subject's newest | 9.6 s    | 314 MB   | 12 ms         | 1 MB         |
+| Load current values from the state stream        | 0.12 s   | 69 MB    | 8 ms          | 0            |
+| Expire the oldest 5% by age (1 GB)               | 3.0 s    | 64 MB    | 252 ms        | 0            |
+| Lift the count limit                             | 1 ms     |          |               |              |
+| 1 million writes, history only                   | 4.6 s    | 115 MB   | 27 ms         | 182 MB       |
+| 1 million writes with the state stream           | 19 s     | 363 MB   | 64 ms         | 735 MB       |
+
+What the results decide:
+
+- **The test store behaves like the hub.** Lowering the count limit grew the
+  NATS server from 243 MB to 469 MB and stalled other requests for 6 s. With
+  siot's own memory on top, that is the hub's 700 MB.
+- **A mirror is not usable for the first fill.** NATS replays the whole history
+  into it: minutes of work, 25 GB of writes, and more memory than a small host
+  has. The state stream is instead an ordinary stream that NATS feeds from the
+  history stream with a source starting at the next new message, and SIOT seeds
+  it once with the newest message of each subject. Seeding costs what one
+  start-up load costs today.
+- **Start-up load drops from 9 s and 480 MB to 0.12 s and 69 MB.** Today's load,
+  after an unclean stop, also exceeded 600 MB and was killed.
+- **Expiry by age is cheap.** It needs little memory, returns disk space at
+  once, and barely delays other requests.
+- **Expiry while NATS opens the store is slow.** A store stopped with an age
+  limit that had since passed every message took 3 m 8 s to open while NATS
+  removed all 20 million. A 5% step adds seconds. A long outage adds more, in
+  proportion to the history that aged out meanwhile.
+- **The state stream costs about four times the disk writes and twice the CPU**,
+  roughly 550 bytes written for each stored point on top of 180. Compression on
+  the state stream makes no difference. At 10 points a second that is about 0.5
+  GB a day.
+- **The state stream survives an unclean stop.** After `kill -9` under load, it
+  held the newest message of all 2,512 subjects once NATS caught up.
+- Not measured: a full disk, twice the stream count, an ARM device, and catch-up
+  over a slow link. The catch-up is covered by the Phase 3 tests.
+
+**Fallback.** If the write cost rules the state stream out, keep one stream and
+carry values forward instead: before history expires, republish the newest
+message of each idle subject with the `Nats-Expected-Last-Subject-Sequence`
+header. That design must first show that rules, sync, and history sinks ignore a
+republished message.
 
 ## Phase 3: State streams
 
 - For each boundary-origin stream `inst_<boundary>_<origin>`, create
-  `state_<boundary>_<origin>`: a mirror of it with `MaxMsgsPerSubject: 1` and
-  the same compression. NATS fills it; SIOT publishes each point once, as it
-  does today.
-- A mirror is set when a stream is created and cannot be changed afterward, so a
-  state stream is always a new stream. After a restart it resumes after its own
-  last sequence.
-- Create the state stream wherever the history stream is created
-  (`ensureOriginStreamFor`, and the replica manager for replica streams).
+  `state_<boundary>_<origin>`. It captures `state.<boundary>.<origin>.>`, keeps
+  one message per subject, and has no age limit.
+- NATS feeds it: the state stream has the history stream as a source, with a
+  subject transform from `inst.…` to `state.…`. SIOT publishes each point once,
+  as it does today.
+- For a history stream that already holds messages, the source starts at the
+  next new message, and SIOT seeds the state stream once: it copies the newest
+  message of each subject, with the history sequence in a `Siot-Seq` header.
+  Each copy is published with an expected last subject sequence of 0, so a
+  subject that has already received a newer message through the source keeps it.
+- A state stream records that seeding has finished in its stream metadata. A
+  start that finds a state stream without the mark seeds it again, which changes
+  nothing already copied.
+- Create and seed the state stream wherever the history stream is created or
+  found (`ensureOriginStreamFor`, the start-up load, and the replica manager for
+  replica streams).
 - Read current state from the state stream:
   - the start-up load (`loadPointSubjects`, `loadEdgeSubjects`),
   - a replica's catch-up consumer (`consumeReplica`).
-- Reads that follow a write in the same request keep using the caches or the
-  history stream, because the mirror trails it slightly.
+- Reads that follow a write in the same request keep using the caches, because
+  the state stream trails the history stream slightly.
 - A purge by subject, such as `purgeNodeSubjects` when a node leaves a boundary,
-  applies to both streams. A mirror does not copy purges.
-- On the first start after the upgrade, NATS fills each state stream from the
-  whole history. Until a state stream has caught up (`Mirror.Lag` is 0), load
-  current state from the history stream as today, and give that history no age
-  limit.
+  applies to both streams. A source does not copy purges.
+- A history stream gets an age limit only once its state stream is seeded.
 - `siot dump -streams` lists both streams.
 
 ### Sync sends current values from the state stream
@@ -183,15 +240,15 @@ Today a snapshot sends current values ahead of a backlog on `snap.…` subjects,
 and the receiving store merges them into its caches without storing them. The
 state stream replaces it, and the values are stored.
 
-- When a pump starts with a backlog, it also reads the state stream from its
-  position onward and publishes those messages to the receiving side on their
-  storage subjects, as it does history. It keeps reading the state stream until
-  the history has caught up, so values written during a long catch-up arrive
-  without waiting for it.
-- A mirror stores each message under its source sequence and time
-  (`processInboundMirrorMsg` in `server/stream.go`, nats-server 2.15.3), so the
-  pump's position in the history stream is the same position in the state
-  stream.
+- When a pump starts with a backlog, it also reads the state stream and
+  publishes those messages to the receiving side on their storage subjects, as
+  it does history. It keeps reading the state stream until the history has
+  caught up, so values written during a long catch-up arrive without waiting for
+  it.
+- The pump asks the state stream for messages stored since the time of the last
+  history message it delivered. A state message is always stored after the
+  history message it copies, so none is missed. When that history message has
+  expired, the pump reads the whole state stream.
 - A subject whose newest message has expired has no older history left, so its
   state message is the only one sent, and the receiving side stores it.
 - Other subjects that changed are sent twice: once from the state stream and
@@ -220,8 +277,8 @@ state stream replaces it, and the values are stored.
   expires older messages. State streams have no age limit.
 - Each instance applies its own age to its own streams, replicas included, so a
   device and the cloud can keep different windows of the same data.
-- A history stream gets its age limit once its state stream has caught up.
-  Before that, an old message may be the only copy of a current value.
+- A history stream gets its age limit once its state stream is seeded. Before
+  that, an old message may be the only copy of a current value.
 
 ### The trimmer shortens the age
 
@@ -261,7 +318,7 @@ pressure.
 - The `storeMsgsPerSubject` point: its schema entries, its field in the device
   editor, and the trimmer code that lowers, saves, and follows it.
 - On each history stream, set `MaxMsgsPerSubject` to unlimited once its state
-  stream has caught up, in the same update that sets its age.
+  stream is seeded, in the same update that sets its age.
 
 ## Phase 5: Trim from the command line
 
@@ -273,7 +330,7 @@ instance that cannot start or stay up, such as one with a full disk.
   store, clients, HTTP API, and sync do not start.
 - It sets the duration as `MaxAge` on each history stream, with the same code as
   the trimmer, and waits until NATS has expired everything older. It skips a
-  history stream whose state stream has not caught up.
+  history stream whose state stream is not seeded.
 - It refuses to run while siot is using the store directory.
 - It prints each stream's progress, and the bytes counted and on disk before and
   after. `--dry-run` lists what each stream would lose and changes nothing.
@@ -300,8 +357,8 @@ instance that cannot start or stay up, such as one with a full disk.
   nothing. Under continued pressure the next pass returns to the same age as
   before the restart.
 - `storeAge` reports the age in effect and changes with each step.
-- A restart before a state stream has caught up loads current state from the
-  history stream, and that history is not trimmed.
+- A restart before a state stream is seeded loads current state from the history
+  stream, and that history is not trimmed.
 - After `kill -9` under load, the state stream and the history stream agree on
   each subject's newest message.
 - A node removed from a boundary is gone from both streams.
@@ -324,7 +381,7 @@ instance that cannot start or stay up, such as one with a full disk.
   keeps every message inside the window, and a subject written once keeps its
   value in the state stream after the window passes.
 - A history stream keeps its count limit, and has no age limit, until its state
-  stream has caught up. Afterward it has the age and no count limit. A replica
+  stream is seeded. Afterward it has the age and no count limit. A replica
   stream created later is the same.
 - `siot store trim --olderThan` on a stopped instance removes history older than
   the duration and keeps every subject's current value.
