@@ -657,18 +657,17 @@ Implementation is broken down into 3 stages:
      stream-level `MaxBytes`/`MaxMsgs`) so current state is always preserved,
      including rarely-updated config points that time/size-based policies could
      silently drop.
-   - Retention is resolved per stream: the default is 20000 messages per subject
-     (about four months of 10-minute data, effectively unlimited for
-     configuration subjects, bounded disk on unattended devices), and the server
-     option `--storeMaxMsgsPerSubject` / `SIOT_STORE_MAX_MSGS_PER_SUBJECT`
-     overrides it (-1 = unlimited). Stage 3 adds per-boundary overrides at the
-     same resolution point. Each instance's store owns the configuration of
-     every stream on its own disk: sync pumps create replica streams bare and
-     never update existing stream configuration, and the store applies local
-     retention when it discovers a replica, so hub and device retain
-     independently. Changing the value applies to each existing stream the first
-     time it is ensured or discovered after a restart, and JetStream trims
-     existing subjects to the new limit.
+   - Retention is resolved per stream: the default was 20000 messages per
+     subject, with a server option to override it. (Since 2026-12-23 history is
+     kept by age instead, and current state is in separate state streams; see
+     the revision above.) Stage 3 adds per-boundary overrides at the same
+     resolution point. Each instance's store owns the configuration of every
+     stream on its own disk: sync pumps create replica streams bare and never
+     update existing stream configuration, and the store applies local retention
+     when it discovers a replica, so hub and device retain independently.
+     Changing the value applies to each existing stream the first time it is
+     ensured or discovered after a restart, and JetStream trims existing
+     subjects to the new limit.
    - Durability: the JetStream file store fsyncs on a 2-minute interval by
      default, which is the accepted power-loss window for typical deployments
      (comparable exposure to the prior SQLite WAL configuration).
@@ -800,12 +799,11 @@ tracks progress.
 
 **Operations and observability**
 
-10. Per-boundary retention overrides: every stream, replicas included, keeps
-    20000 messages per subject by default. Under space pressure the store lowers
-    that limit on every stream at once and saves it as the `storeMsgsPerSubject`
-    root point (see the
+10. Per-boundary retention overrides: every history stream, replicas included,
+    keeps one year by default (`--storeMaxAge`). When the disk runs short of
+    space the store shortens that age on every stream at once (see the
     [store reference](../ref/store.md#trimming-when-space-runs-short)). The
-    resolution point exists in `maxMsgsForStream`.
+    resolution point exists in `historyAge`.
 11. History sinks: the Db client consumes boundary-origin streams with a durable
     consumer, so node points are gap-free across restarts (`client/db.go`), and
     external sinks can follow the same pattern. Remaining: edge points are

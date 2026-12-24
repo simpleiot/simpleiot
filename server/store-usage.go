@@ -11,18 +11,19 @@ import (
 	"github.com/simpleiot/simpleiot/store"
 )
 
-// storeUsage reports the bytes the embedded JetStream store holds and the
-// limit NATS set for it at start-up.
+// storeUsage reports the bytes the embedded JetStream store holds: as NATS
+// counts them, before compression, and as files on disk.
 func storeUsage(s *server.Server) store.UsageFunc {
 	return func() (uint64, uint64, error) {
 		j, err := s.Jsz(nil)
 		if err != nil {
 			return 0, 0, fmt.Errorf("error reading JetStream statistics: %w", err)
 		}
-		if j.Config.MaxStore <= 0 {
-			return j.Store, 0, nil
+		onDisk, err := dirBytes(j.Config.StoreDir)
+		if err != nil {
+			return 0, 0, fmt.Errorf("error reading the store directory: %w", err)
 		}
-		return j.Store, uint64(j.Config.MaxStore), nil
+		return j.Store, onDisk, nil
 	}
 }
 

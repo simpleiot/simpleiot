@@ -2,63 +2,24 @@ package store
 
 import (
 	"context"
-	"os"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
 )
 
-// newLimitedNatsServer starts a server whose JetStream store is limited to
-// maxStore bytes.
-func newLimitedNatsServer(t *testing.T, dir string, maxStore int64) (*server.Server, *nats.Conn) {
-	t.Helper()
-	ns, err := server.NewServer(&server.Options{
-		Port:              -1,
-		JetStream:         true,
-		JetStreamMaxStore: maxStore,
-		StoreDir:          dir,
-		NoSigs:            true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ns.Start()
-	if !ns.ReadyForConnections(5 * time.Second) {
-		t.Fatal("NATS server did not start")
-	}
-	nc, err := nats.Connect(ns.ClientURL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ns, nc
-}
-
-func jszUsage(ns *server.Server) UsageFunc {
-	return func() (uint64, uint64, error) {
-		j, err := ns.Jsz(nil)
-		if err != nil {
-			return 0, 0, err
-		}
-		return j.Store, uint64(j.Config.MaxStore), nil
-	}
-}
-
-// saveToStore writes the cap point straight to the store, as the store's
-// point handler does for client.SendNodePoint.
-func saveToStore(db *DbJetStream) func(int64) error {
-	return func(c int64) error {
+// reportToStore writes the storeAge point straight to the store, as the
+// store's point handler does for client.SendNodePoint.
+func reportToStore(db *DbJetStream) func(time.Duration) error {
+	return func(age time.Duration) error {
 		return db.nodePoints(db.rootNodeID(), data.Points{
-			data.NewPointFloat(data.PointTypeStoreMsgsPerSubject, "", float64(c))})
+			data.NewPointFloat(data.PointTypeStoreAge, "", age.Seconds())})
 	}
 }
 
-func streamMaxMsgs(t *testing.T, db *DbJetStream, name string) int64 {
+func streamConfig(t *testing.T, db *DbJetStream, name string) jetstream.StreamConfig {
 	t.Helper()
 	s, err := db.js.Stream(context.Background(), name)
 	if err != nil {
@@ -68,160 +29,244 @@ func streamMaxMsgs(t *testing.T, db *DbJetStream, name string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return info.Config.MaxMsgsPerSubject
+	return info.Config
 }
 
-// TestTrimStoreLimit writes far more history than the store holds. The
-// trimmer lowers the cap as the store nears its limit, so every write
-// succeeds and a point written once survives.
-func TestTrimStoreLimit(t *testing.T) {
-	ns, nc := newLimitedNatsServer(t, t.TempDir(), 2*1024*1024)
+func streamFirstTime(t *testing.T, db *DbJetStream, name string) time.Time {
+	t.Helper()
+	s, err := db.js.Stream(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.Info(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.State.FirstTime
+}
+
+func storeAgePoint(db *DbJetStream) time.Duration {
+	pts := db.cachedNodePoints(db.meta.RootID)
+	v, _ := pts.Value(data.PointTypeStoreAge, "")
+	return time.Duration(v * float64(time.Second))
+}
+
+// TestTrimSteps runs the trimmer against a disk that stays nearly full,
+// with a clock the test sets. Each pass shortens the age by 5% of the age
+// in effect, the trimmer waits while NATS is still removing messages, it
+// stops at the floor and reports it, and it never raises the age.
+func TestTrimSteps(t *testing.T) {
+	ns, nc := newTestNatsServer(t, t.TempDir())
 	defer ns.Shutdown()
 	defer nc.Close()
+	ctx := context.Background()
 
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 2000})
+	db, err := NewJetStreamDb(nc, "", JsConfig{MaxAge: 200 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rootID := db.rootNodeID()
-	tr := newTrimmer(db, jszUsage(ns), nil, saveToStore(db))
+	name := streamName(rootID, rootID)
 
-	if err := db.nodePoints(rootID, data.Points{
-		data.NewPointString(data.PointTypeDescription, "", "pump house")}); err != nil {
-		t.Fatal(err)
-	}
+	free := uint64(50)
+	tr := newTrimmer(db, nil, func() (uint64, uint64, error) {
+		return free, 100, nil
+	}, reportToStore(db))
+	oldest := streamFirstTime(t, db, name)
+	age := 100 * time.Hour
+	tr.now = func() time.Time { return oldest.Add(age) }
 
-	text := strings.Repeat("x", 1024)
-	for i := 0; i < 6000; i++ {
-		err := db.nodePoints(rootID, data.Points{
-			data.NewPointString("fill", strconv.Itoa(i%4), text)})
-		if err != nil {
-			t.Fatalf("write %v refused at %v points per subject: %v",
-				i, db.maxMsgsForStream(""), err)
-		}
-		if i%10 == 0 {
-			tr.pass()
-		}
+	// with room on the disk nothing changes
+	tr.pass(ctx)
+	if got := db.historyAge(); got != 200*time.Hour {
+		t.Fatalf("age %v with room on the disk, want the configured 200h", got)
 	}
-
-	c := db.maxMsgsForStream("")
-	if c >= 2000 || c < trimFloor {
-		t.Fatal("cap not lowered:", c)
-	}
-	if got := streamMaxMsgs(t, db, streamName(rootID, rootID)); got != c {
-		t.Fatalf("stream holds %v points per subject, want %v", got, c)
-	}
-	if got := db.msgCapPoint(); got != c {
-		t.Fatalf("storeMsgsPerSubject point is %v, want %v", got, c)
-	}
-	if n := streamSubjectCount(t, db, streamName(rootID, rootID),
-		"inst.*.*."+rootID+".p.description.>"); n != 1 {
-		t.Fatal("description point lost, messages:", n)
-	}
-	if err := tr.health(); err != nil {
-		t.Fatal("trimmer reported:", err)
-	}
-}
-
-// TestTrimDiskFloor runs the trimmer against a disk that stays nearly
-// full. It stops at the floor and reports it, then clears the report, and
-// keeps the cap, once space is freed.
-func TestTrimDiskFloor(t *testing.T) {
-	ns, nc := newTestNatsServer(t, t.TempDir())
-	defer ns.Shutdown()
-	defer nc.Close()
-
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 1000})
-	if err != nil {
-		t.Fatal(err)
+	if got := storeAgePoint(db); got != 200*time.Hour {
+		t.Fatalf("storeAge point is %v, want the configured 200h", got)
 	}
 
-	free := uint64(5)
-	disk := func() (uint64, uint64, error) { return free, 100, nil }
-	tr := newTrimmer(db, nil, disk, saveToStore(db))
+	// short of space: the oldest message is 100 hours old, so that is the
+	// age in effect, and the step is 5% of it
+	free = 5
+	tr.pass(ctx)
+	if got := db.historyAge(); got != 95*time.Hour {
+		t.Fatalf("age %v after the first step, want 95h", got)
+	}
+	if got := streamConfig(t, db, name).MaxAge; got != 95*time.Hour {
+		t.Fatalf("stream keeps %v, want 95h", got)
+	}
+	if got := storeAgePoint(db); got != 95*time.Hour {
+		t.Fatalf("storeAge point is %v, want 95h", got)
+	}
 
-	want := []int64{750, 562, 421, 315, 236, 177, 132, 100}
-	for _, w := range want {
-		tr.pass()
-		if got := db.maxMsgsForStream(""); got != w {
-			t.Fatalf("cap %v, want %v", got, w)
+	// the oldest message is still older than the limit: NATS has not
+	// finished, so the trimmer waits
+	tr.pass(ctx)
+	if got := db.historyAge(); got != 95*time.Hour {
+		t.Fatalf("age %v while NATS is still removing messages, want 95h", got)
+	}
+
+	// once the oldest message is inside the limit, the next step follows
+	for _, c := range []struct{ oldest, want time.Duration }{
+		{95 * time.Hour, 90*time.Hour + 15*time.Minute},
+		{80 * time.Hour, 76 * time.Hour},
+		{61 * time.Minute, time.Hour},
+	} {
+		age = c.oldest
+		tr.pass(ctx)
+		if got := db.historyAge(); got != c.want {
+			t.Fatalf("age %v with the oldest message at %v, want %v", got, c.oldest, c.want)
 		}
 		if err := tr.health(); err != nil {
 			t.Fatalf("reported %v before the floor", err)
 		}
 	}
 
-	tr.pass()
+	// at the floor it stops and reports
+	age = time.Hour
+	tr.pass(ctx)
 	if tr.health() == nil {
 		t.Fatal("no report at the floor")
+	}
+	if got := db.historyAge(); got != time.Hour {
+		t.Fatalf("age %v at the floor, want 1h", got)
 	}
 
 	// between the thresholds nothing changes
 	free = 12
-	tr.pass()
+	tr.pass(ctx)
 	if tr.health() == nil {
 		t.Fatal("report cleared before space was freed")
 	}
 
 	free = 20
-	tr.pass()
+	tr.pass(ctx)
 	if err := tr.health(); err != nil {
 		t.Fatal("report not cleared:", err)
 	}
-	if got := db.maxMsgsForStream(""); got != trimFloor {
-		t.Fatal("cap raised by the trimmer:", got)
+	if got := db.historyAge(); got != time.Hour {
+		t.Fatal("age raised by the trimmer:", got)
 	}
 }
 
-// TestTrimAllStreams checks that a lowered cap reaches every stream,
-// including one created bare, as the sync pumps create replica streams.
-func TestTrimAllStreams(t *testing.T) {
+// TestTrimStoreNotTheCause checks that the trimmer leaves the history alone
+// when the disk is short of more space than the store holds: something else
+// fills the disk, and removing history would not make room.
+func TestTrimStoreNotTheCause(t *testing.T) {
 	ns, nc := newTestNatsServer(t, t.TempDir())
 	defer ns.Shutdown()
 	defer nc.Close()
+	ctx := context.Background()
 
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := data.NewID()
-	name := streamName(db.rootNodeID(), other)
-	if _, err := db.js.CreateStream(context.Background(), jetstream.StreamConfig{
-		Name:     name,
-		Subjects: []string{streamCaptureSubject(db.rootNodeID(), other)},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	free := uint64(5)
-	tr := newTrimmer(db, nil, func() (uint64, uint64, error) {
-		return free, 100, nil
-	}, saveToStore(db))
-	tr.pass()
-
-	if got := streamMaxMsgs(t, db, name); got != 750 {
-		t.Fatalf("replica stream holds %v points per subject, want 750", got)
-	}
-}
-
-// TestTrimRestartAndEdit checks that a lowered cap holds across a restart,
-// that a lower configured value wins, and that editing the point raises
-// the cap on every stream.
-func TestTrimRestartAndEdit(t *testing.T) {
-	dir := t.TempDir()
-	ns, nc := newTestNatsServer(t, dir)
-
-	db, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 1000})
+	db, err := NewJetStreamDb(nc, "", JsConfig{MaxAge: 200 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rootID := db.rootNodeID()
+
+	// 5 free of 100, so 10 more are needed to clear the pressure
+	onDisk := uint64(9)
+	tr := newTrimmer(db, func() (uint64, uint64, error) {
+		return 4 * onDisk, onDisk, nil
+	}, func() (uint64, uint64, error) {
+		return 5, 100, nil
+	}, reportToStore(db))
+	oldest := streamFirstTime(t, db, streamName(rootID, rootID))
+	tr.now = func() time.Time { return oldest.Add(100 * time.Hour) }
+
+	tr.pass(ctx)
+	if got := db.historyAge(); got != 200*time.Hour {
+		t.Fatalf("age %v with a store smaller than the shortfall, want 200h", got)
+	}
+	if tr.health() == nil {
+		t.Fatal("no report of a disk the store cannot relieve")
+	}
+
+	// a store that holds enough is trimmed
+	onDisk = 10
+	tr.pass(ctx)
+	if got := db.historyAge(); got != 95*time.Hour {
+		t.Fatalf("age %v with a store as large as the shortfall, want 95h", got)
+	}
+	if err := tr.health(); err != nil {
+		t.Fatal("report not cleared once the store could be trimmed:", err)
+	}
+}
+
+// TestTrimAllStreams checks that a shortened age reaches every history
+// stream, including one created bare with a limit on messages per subject,
+// as an earlier version left it, and that state streams get no age limit.
+func TestTrimAllStreams(t *testing.T) {
+	ns, nc := newTestNatsServer(t, t.TempDir())
+	defer ns.Shutdown()
+	defer nc.Close()
+	ctx := context.Background()
+
+	db, err := NewJetStreamDb(nc, "", JsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootID := db.rootNodeID()
+	other := data.NewID()
+	name := streamName(rootID, other)
+	if _, err := db.js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:              name,
+		Subjects:          []string{streamCaptureSubject(rootID, other)},
+		MaxMsgsPerSubject: 5000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	tr := newTrimmer(db, nil, func() (uint64, uint64, error) {
 		return 5, 100, nil
-	}, saveToStore(db))
-	tr.pass()
-	if got := db.msgCapPoint(); got != 750 {
-		t.Fatal("point not saved:", got)
+	}, reportToStore(db))
+	oldest := streamFirstTime(t, db, streamName(rootID, rootID))
+	tr.now = func() time.Time { return oldest.Add(100 * time.Hour) }
+	tr.pass(ctx)
+
+	for _, n := range []string{name, streamName(rootID, rootID)} {
+		cfg := streamConfig(t, db, n)
+		if cfg.MaxAge != 95*time.Hour {
+			t.Errorf("%v keeps %v, want 95h", n, cfg.MaxAge)
+		}
+		if cfg.MaxMsgsPerSubject > 0 {
+			t.Errorf("%v still limits messages per subject to %v", n, cfg.MaxMsgsPerSubject)
+		}
+	}
+	for _, n := range []string{
+		client.StateStreamName(rootID, other),
+		client.StateStreamName(rootID, rootID),
+	} {
+		cfg := streamConfig(t, db, n)
+		if cfg.MaxAge != 0 || cfg.MaxMsgsPerSubject != 1 {
+			t.Errorf("%v has age %v and %v messages per subject, want no age and 1",
+				n, cfg.MaxAge, cfg.MaxMsgsPerSubject)
+		}
+	}
+}
+
+// TestTrimRestart checks that the trimmer saves nothing: a start sets every
+// history stream back to the configured age.
+func TestTrimRestart(t *testing.T) {
+	dir := t.TempDir()
+	ns, nc := newTestNatsServer(t, dir)
+	ctx := context.Background()
+
+	db, err := NewJetStreamDb(nc, "", JsConfig{MaxAge: 200 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootID := db.rootNodeID()
+	name := streamName(rootID, rootID)
+
+	tr := newTrimmer(db, nil, func() (uint64, uint64, error) {
+		return 5, 100, nil
+	}, reportToStore(db))
+	oldest := streamFirstTime(t, db, name)
+	tr.now = func() time.Time { return oldest.Add(100 * time.Hour) }
+	tr.pass(ctx)
+	if got := streamConfig(t, db, name).MaxAge; got != 95*time.Hour {
+		t.Fatalf("stream keeps %v before the restart, want 95h", got)
 	}
 
 	nc.Close()
@@ -234,45 +279,179 @@ func TestTrimRestartAndEdit(t *testing.T) {
 		ns.Shutdown()
 	}()
 
-	db, err = NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 1000})
+	db, err = NewJetStreamDb(nc, "", JsConfig{MaxAge: 200 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := db.maxMsgsForStream(""); got != 750 {
-		t.Fatalf("cap after restart %v, want 750", got)
-	}
-	if got := streamMaxMsgs(t, db, streamName(rootID, rootID)); got != 750 {
-		t.Fatalf("stream after restart holds %v, want 750", got)
+	if got := db.historyAge(); got != 200*time.Hour {
+		t.Fatalf("age %v after the restart, want the configured 200h", got)
 	}
 
-	low, err := NewJetStreamDb(nc, "", JsConfig{MaxMsgsPerSubject: 50})
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	tr = newTrimmer(db, nil, nil, reportToStore(db))
+	go func() {
+		tr.run(stop)
+		close(done)
+	}()
+	stateWait(t, "the configured age on the stream", func() bool {
+		return streamConfig(t, db, name).MaxAge == 200*time.Hour &&
+			storeAgePoint(db) == 200*time.Hour
+	})
+	close(stop)
+	<-done
+}
+
+// TestTrimExpiry runs the trimmer against NATS in real time, with ages of
+// seconds. The history shrinks, every write succeeds, and a value written
+// once is still the current value, at once and after a restart.
+func TestTrimExpiry(t *testing.T) {
+	dir := t.TempDir()
+	ns, nc := newTestNatsServer(t, dir)
+	ctx := context.Background()
+
+	db, err := NewJetStreamDb(nc, "", JsConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := low.maxMsgsForStream(""); got != 50 {
-		t.Fatalf("cap with a lower configured value %v, want 50", got)
+	rootID := db.rootNodeID()
+	name := streamName(rootID, rootID)
+
+	if err := db.nodePoints(rootID, data.Points{
+		data.NewPointString(data.PointTypeDescription, "", "pump house")}); err != nil {
+		t.Fatal(err)
 	}
 
-	// an edit in the UI raises the cap, never above the configured value
-	tr = newTrimmer(db, nil, nil, saveToStore(db))
-	for _, c := range []struct{ point, want int64 }{{900, 900}, {5000, 1000}} {
-		if err := saveToStore(db)(c.point); err != nil {
-			t.Fatal(err)
+	tr := newTrimmer(db, nil, func() (uint64, uint64, error) {
+		return 5, 100, nil
+	}, reportToStore(db))
+	tr.floor = 500 * time.Millisecond
+	tr.slack = 100 * time.Millisecond
+
+	// two seconds of history, then passes while writes continue
+	write := func(i int) {
+		t.Helper()
+		err := db.nodePoints(rootID, data.Points{
+			data.NewPointFloat(data.PointTypeValue, "", float64(i))})
+		if err != nil {
+			t.Fatalf("write %v refused: %v", i, err)
 		}
-		tr.pass()
-		if got := streamMaxMsgs(t, db, streamName(rootID, rootID)); got != c.want {
-			t.Fatalf("point %v: stream holds %v, want %v", c.point, got, c.want)
+	}
+	i := 0
+	for start := time.Now(); time.Since(start) < 2*time.Second; i++ {
+		write(i)
+		time.Sleep(10 * time.Millisecond)
+	}
+	written := i
+
+	for start := time.Now(); time.Since(start) < 20*time.Second && tr.health() == nil; i++ {
+		write(i)
+		if i%10 == 0 {
+			tr.pass(ctx)
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if tr.health() == nil {
+		t.Fatalf("the trimmer did not reach the floor, age %v", db.historyAge())
+	}
+	if got := db.historyAge(); got != tr.floor {
+		t.Fatalf("age %v at the floor, want %v", got, tr.floor)
+	}
+
+	// NATS removed the history older than the age, the description's only
+	// message included
+	time.Sleep(time.Second)
+	s, err := db.js.Stream(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.State.Msgs >= uint64(written) {
+		t.Fatalf("history holds %v messages, more than the first two seconds held", info.State.Msgs)
+	}
+	desc := nodePointSubject(rootID, rootID, rootID, data.PointTypeDescription, "")
+	if _, err := s.GetLastMsgForSubject(ctx, desc); err == nil {
+		t.Fatal("the description is still in the history; the test proves nothing")
+	}
+	if got := stateText(t, db, client.StateStreamName(rootID, rootID), desc); got != "pump house" {
+		t.Fatalf("the description is %q in the state stream, want pump house", got)
+	}
+
+	nc.Close()
+	ns.Shutdown()
+	ns.WaitForShutdown()
+
+	ns, nc = newTestNatsServer(t, dir)
+	defer func() {
+		nc.Close()
+		ns.Shutdown()
+	}()
+	db, err = NewJetStreamDb(nc, "", JsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := db.getNodes(nil, "root", rootID, "", false)
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("root after restart: %v nodes, error %v", len(nodes), err)
+	}
+	if got := nodes[0].Desc(); got != "pump house" {
+		t.Fatalf("description after restart is %q, want pump house", got)
 	}
 }
 
-func TestInsufficientResources(t *testing.T) {
-	err := &jetstream.APIError{Code: 503, ErrorCode: 10023,
-		Description: "insufficient resources"}
-	if !insufficientResources(err) {
-		t.Fatal("10023 not recognized")
+// TestHistoryPolicySeedsFirst covers the first start after an upgrade: a
+// stream whose only limit was messages per subject gets its state stream
+// before its age limit, so no current value depends on the history.
+func TestHistoryPolicySeedsFirst(t *testing.T) {
+	db, cleanup := newTestJsDb(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	b, o := "B1", "O1"
+	history, err := db.js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:              streamName(b, o),
+		Subjects:          []string{streamCaptureSubject(b, o)},
+		MaxMsgsPerSubject: 20000,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if insufficientResources(os.ErrClosed) {
-		t.Fatal("other error recognized")
+	subject := nodePointSubject(b, o, "N1", data.PointTypeDescription, "")
+	if _, err := db.js.Publish(ctx, subject, textPayload(data.PointTypeDescription, "idle")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.applyHistoryPolicy(ctx, history); err != nil {
+		t.Fatal("applyHistoryPolicy:", err)
+	}
+
+	cfg := streamConfig(t, db, streamName(b, o))
+	if cfg.MaxAge != defaultMaxAge || cfg.MaxMsgsPerSubject > 0 ||
+		cfg.Compression != jetstream.S2Compression {
+		t.Errorf("history has age %v, %v messages per subject, compression %v",
+			cfg.MaxAge, cfg.MaxMsgsPerSubject, cfg.Compression)
+	}
+	if got := stateText(t, db, client.StateStreamName(b, o), subject); got != "idle" {
+		t.Errorf("the state stream holds %q, want idle", got)
+	}
+}
+
+func TestAgeString(t *testing.T) {
+	for _, c := range []struct {
+		age  time.Duration
+		want string
+	}{
+		{0, "without limit"},
+		{90 * time.Minute, "1h30m0s"},
+		{24 * time.Hour, "1d"},
+		{365 * 24 * time.Hour, "365d"},
+		{36 * time.Hour, "1d12h0m0s"},
+	} {
+		if got := ageString(c.age); got != c.want {
+			t.Errorf("ageString(%v) = %q, want %q", c.age, got, c.want)
+		}
 	}
 }

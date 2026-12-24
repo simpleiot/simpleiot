@@ -48,6 +48,14 @@
 	// changes; it replicates upstream when the store can still write it
 	const storeHealth = $derived(get(props.node.points, PointType.StoreHealth)?.text ?? "")
 
+	// how long the store keeps history: the configured age, or the shorter
+	// one it set when it was short of space; 0 is no limit
+	const storeAge = $derived.by(() => {
+		const age = get(props.node.points, PointType.StoreAge)
+		if (!age) return ""
+		return age.value > 0 ? durationString(age.value * 1000) : "no limit"
+	})
+
 	// how long the last start took: NATS opening the store, then the store
 	// loading current values
 	const storeStart = $derived.by(() => {
@@ -99,6 +107,9 @@
 	{/if}
 	{#if storeHealth !== ""}
 		<Value label="Store">{storeHealth}</Value>
+	{/if}
+	{#if storeAge !== ""}
+		<Value label="History kept">{storeAge}</Value>
 	{/if}
 	{#if storeStart !== ""}
 		<Value label="Store start">{storeStart}</Value>

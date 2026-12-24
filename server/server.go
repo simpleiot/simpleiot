@@ -95,10 +95,10 @@ type Options struct {
 	ProvisioningDisable bool
 	// optional ID (must be unique) for this instance, otherwise, one is generated
 	ID string
-	// StoreMaxMsgsPerSubject bounds per-subject history in store
-	// streams; 0 uses the default (20000), -1 means unlimited. Current
-	// state is always preserved.
-	StoreMaxMsgsPerSubject int64
+	// StoreMaxAge is how long the store keeps history; 0 uses the default
+	// (one year), negative means unlimited. Current values are always
+	// kept.
+	StoreMaxAge time.Duration
 	// StoreCompression selects file store compression: "" uses the
 	// default (s2), "s2" is explicit, "none" disables it.
 	StoreCompression string
@@ -386,8 +386,8 @@ func (s *Server) Run() error {
 		Nc:        s.nc,
 		ID:        s.options.ID,
 		JsConfig: store.JsConfig{
-			MaxMsgsPerSubject: o.StoreMaxMsgsPerSubject,
-			Compression:       o.StoreCompression,
+			MaxAge:      o.StoreMaxAge,
+			Compression: o.StoreCompression,
 		},
 	}
 	// the store can only measure its space on an embedded server

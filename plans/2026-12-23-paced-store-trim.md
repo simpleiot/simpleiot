@@ -336,6 +336,31 @@ pressure.
 - On each history stream, set `MaxMsgsPerSubject` to unlimited once its state
   stream is seeded, in the same update that sets its age.
 
+### Result (2026-12-23)
+
+Implemented as planned, with these differences:
+
+- **The trimmer checks once a minute**, not every 15 seconds. A disk fills
+  slowly, and a step waits for NATS in any case.
+- **The store has to be what fills the disk.** The trimmer shortens the age only
+  when the store holds at least as much as the disk is short of. Otherwise it
+  leaves the history alone and reports through `storeHealth`. The development
+  machine showed why: its disk was 92% full with other data, and the trimmer
+  took a 5 GB store down to its floor without clearing anything.
+- **A refused write no longer starts a pass.** JetStream's own limit is out of
+  reach since Phase 1, so that path had nothing left to do.
+- **Setting an age waits up to two minutes for NATS.** NATS removes what is too
+  old before it answers, and the client's default of five seconds was too short
+  on the 20 GB store.
+- **`--storeMaxAge` takes days** (`90d`), a Go duration, or `unlimited`, with a
+  minimum of one hour.
+
+Checked with the real binary on the 20 GB store under a 600 MB memory limit: the
+first start seeded the state stream in 9.4 s at 308 MB peak and lifted the count
+limit; the second start loaded in 14 ms at 61 MB peak. A trim at that size was
+not run through the binary, since the guard above holds it back on this machine;
+Phase 2 measured the same NATS operation at 3.0 s and 64 MB.
+
 ## Phase 5: Trim from the command line
 
 `siot store trim` shortens history while siot is stopped. It recovers an

@@ -27,23 +27,20 @@ type Meta struct {
 
 // JsConfig holds JetStream store tunables.
 type JsConfig struct {
-	// MaxMsgsPerSubject bounds per-subject history in the streams on
-	// this instance; 0 uses the default (20000), -1 means unlimited.
-	// Retention is per subject, so subject tips (current state) are
-	// always preserved, including rarely-updated config points that
-	// time- or size-based policies could silently drop. Changing the
-	// value applies to each existing stream the first time it is
-	// ensured or discovered after restart, and JetStream trims
-	// existing subjects to the new limit.
-	MaxMsgsPerSubject int64
+	// MaxAge is how long history is kept in the streams on this
+	// instance; 0 uses the default (one year), negative means unlimited.
+	// It is the only retention setting. Current values are kept in state
+	// streams, which have no age limit, so a value that has not changed
+	// for longer than this is still there. Changing the value applies to
+	// each existing stream at the next start.
+	MaxAge time.Duration
 
 	// Compression selects the file store compression algorithm: "" uses
 	// the default (s2), "s2" is explicit, and "none" disables it. Point
 	// streams compress unusually well -- the same point type repeats in
 	// every message and keys come from a small set -- so this trades a
-	// little CPU for a large part of the disk. Like MaxMsgsPerSubject,
-	// the value applies to each stream the first time it is ensured or
-	// discovered after restart.
+	// little CPU for a large part of the disk. Like MaxAge, the value
+	// applies to each existing stream at the next start.
 	//
 	// JetStream compresses a block when it seals it, not while it is the
 	// active block being written, so a store that still fits inside its
@@ -61,17 +58,6 @@ const (
 	CompressionS2   = "s2"
 	CompressionNone = "none"
 )
-
-// defaultMaxMsgsPerSubject bounds per-subject history when no retention
-// is configured: about four months of 10-minute data or two weeks of
-// per-minute data, effectively unlimited for rarely-written configuration
-// subjects, and a bounded disk footprint on unattended devices.
-//
-// The default is deliberately generous now that streams are compressed.
-// Four times the history costs well under twice the disk of the earlier
-// uncompressed default, and history that has already wrapped cannot be
-// recovered, so the cheaper mistake is keeping too much.
-const defaultMaxMsgsPerSubject = 20000
 
 // DbJetStream implements the store backend using NATS JetStream with
 // boundary-origin streams (ADR-7): each (boundary, origin instance)
@@ -120,14 +106,9 @@ type DbJetStream struct {
 	// health tracks failed writes; see WriteHealth
 	health writeHealth
 
-	// msgCap is the per-subject history in effect when it is below the
-	// configured value, 0 otherwise. The trimmer lowers it when space
-	// runs short, and the storeMsgsPerSubject root point sets it (see
-	// trim.go).
-	msgCap atomic.Int64
-	// trimKick asks the trimmer for a pass now, after a write was refused
-	// for lack of space
-	trimKick chan struct{}
+	// age is the history age limit in effect, in nanoseconds: the
+	// configured age, or the shorter one the trimmer has set (see trim.go)
+	age atomic.Int64
 }
 
 // streamName returns the stream name for a (boundary, origin) pair.
@@ -219,8 +200,8 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		streams:     make(map[string]jetstream.Stream),
 		states:      make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
-		trimKick:    make(chan struct{}, 1),
 	}
+	db.age.Store(int64(db.configuredAge()))
 
 	log.Println("STORE: retention:", db.retentionDescription())
 	log.Println("STORE: compression:", db.compressionDescription())
@@ -250,10 +231,6 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 			return nil, fmt.Errorf("error initializing root node: %v", err)
 		}
 	}
-
-	// before any stream is created or updated, so streams keep a cap
-	// lowered before a restart
-	db.initMsgCap()
 
 	if len(db.meta.JWTKey) == 0 {
 		err = db.initJwtKey()
@@ -352,17 +329,24 @@ func (db *DbJetStream) ensureOriginStreamFor(boundaryID, originID string) (jetst
 	}
 
 	ctx := context.Background()
-	s, err := db.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:              name,
-		Subjects:          []string{streamCaptureSubject(boundaryID, originID)},
-		MaxMsgsPerSubject: db.maxMsgsForStream(name),
-		Compression:       db.compressionForStream(name),
-	})
+	s, err := db.js.Stream(ctx, name)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		s, err = db.js.CreateStream(ctx, jetstream.StreamConfig{
+			Name:        name,
+			Subjects:    []string{streamCaptureSubject(boundaryID, originID)},
+			MaxAge:      db.historyAge(),
+			Compression: db.compressionForStream(name),
+		})
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			s, err = db.js.Stream(ctx, name)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("error creating stream %v: %v", name, err)
 	}
 
-	if _, err := db.ensureStateStream(ctx, s); err != nil {
+	// an existing stream gets its state stream before its age limit
+	if err := db.applyHistoryPolicy(ctx, s); err != nil {
 		return nil, err
 	}
 
@@ -371,29 +355,6 @@ func (db *DbJetStream) ensureOriginStreamFor(boundaryID, originID string) (jetst
 	db.streamMu.Unlock()
 
 	return s, nil
-}
-
-// retentionDescription describes the effective retention policy for the log
-// written at startup.
-//
-// The policy is resolved from a flag, an environment variable, and a default,
-// and none of those is otherwise visible once the instance is running. A
-// value set through the environment is the least visible of the three, since
-// it does not appear on the command line the operator typed.
-func (db *DbJetStream) retentionDescription() string {
-	switch {
-	case db.cfg.MaxMsgsPerSubject > 0:
-		return fmt.Sprintf(
-			"%v points per subject; current state is always preserved",
-			db.cfg.MaxMsgsPerSubject)
-
-	case db.cfg.MaxMsgsPerSubject < 0:
-		return "unlimited points per subject"
-	}
-
-	return fmt.Sprintf(
-		"%v points per subject (default); current state is always preserved",
-		defaultMaxMsgsPerSubject)
 }
 
 // compressionForStream resolves the file store compression for a stream.
@@ -423,31 +384,6 @@ func (db *DbJetStream) compressionDescription() string {
 
 	return fmt.Sprintf("s2 (default; %q is not a compression setting)",
 		db.cfg.Compression)
-}
-
-// maxMsgsForStream resolves the per-subject retention limit for a
-// stream by name. Every stream gets the same limit, so history is the
-// same depth everywhere: the configured value, or the lower cap the
-// trimmer or the storeMsgsPerSubject point has set.
-func (db *DbJetStream) maxMsgsForStream(_ string) int64 {
-	configured := db.configuredMaxMsgs()
-	if c := db.msgCap.Load(); c > 0 && (configured == 0 || c < configured) {
-		return c
-	}
-	return configured
-}
-
-// configuredMaxMsgs resolves the configured per-subject limit; 0 means
-// unlimited.
-func (db *DbJetStream) configuredMaxMsgs() int64 {
-	switch {
-	case db.cfg.MaxMsgsPerSubject > 0:
-		return db.cfg.MaxMsgsPerSubject
-	case db.cfg.MaxMsgsPerSubject < 0:
-		// explicitly unlimited
-		return 0
-	}
-	return defaultMaxMsgsPerSubject
 }
 
 // mergePointTip merges a single point into the point cache, applying

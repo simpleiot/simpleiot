@@ -20,6 +20,15 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **History is kept by age, one year by default.** `--storeMaxAge` (or
+  `SIOT_STORE_MAX_AGE`) sets it, as `90d`, `36h`, or `unlimited`. After
+  upgrading, history older than a year is removed unless a longer age is set;
+  current values are always kept. See the
+  [store reference](docs/ref/store.md#retention-and-durability).
+- **A store short of disk space shortens its history a little at a time.** It
+  keeps 5% less each step until space is free again, never loses a current
+  value, and leaves the history alone when something else fills the disk. The
+  `storeAge` point shows how long history is kept, on the instance and upstream.
 - **Current values are kept in their own streams, and start-up loads them from
   there.** Each stream of history now has a state stream holding the newest
   message of each subject, so a start no longer reads the history. The first
@@ -36,8 +45,18 @@ For more details or to discuss releases, please visit the
   limit.** `metricNatsServerStoreDisk` replaces `metricNatsServerStoreMax`, and
   `metricNatsServerStoreBytes` is the size before compression.
 
+### Removed
+
+- **`--storeMaxMsgsPerSubject`, `SIOT_STORE_MAX_MSGS_PER_SUBJECT`, and the
+  `storeMsgsPerSubject` point are removed.** History is kept by age with
+  `--storeMaxAge`. An instance started with the old flag does not start, so
+  remove it from the service file when upgrading.
+
 ### Fixed
 
+- **Trimming no longer stalls a large store or runs it out of memory.** The
+  store removes its oldest history, which costs little at any size, in place of
+  thinning every subject.
 - **Trimming no longer starts on a store that has room.** JetStream counts
   messages before compression, so a compressed store appeared nearly full while
   most of the disk was free. The store now trims on free disk space alone.

@@ -56,7 +56,7 @@ type Store struct {
 	pointErrMu   sync.Mutex
 	pointErrLast map[string]time.Time
 
-	// trim lowers per-subject history under space pressure; nil when the
+	// trim shortens how long history is kept when space is short; nil when the
 	// store cannot measure its space
 	trim *trimmer
 }
@@ -116,9 +116,9 @@ func NewStore(p Params) (*Store, error) {
 	}
 
 	if p.StoreUsage != nil || p.DiskUsage != nil {
-		st.trim = newTrimmer(db, p.StoreUsage, p.DiskUsage, func(c int64) error {
+		st.trim = newTrimmer(db, p.StoreUsage, p.DiskUsage, func(age time.Duration) error {
 			return client.SendNodePoint(p.Nc, db.rootNodeID(),
-				data.NewPointFloat(data.PointTypeStoreMsgsPerSubject, "", float64(c)),
+				data.NewPointFloat(data.PointTypeStoreAge, "", age.Seconds()),
 				true)
 		})
 	}

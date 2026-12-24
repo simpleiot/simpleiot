@@ -63,9 +63,6 @@ func probeSubject(subject string) string {
 func (db *DbJetStream) publish(ctx context.Context, subject string, payload []byte) error {
 	_, err := db.js.Publish(ctx, subject, payload)
 	db.health.record(subject, err)
-	if insufficientResources(err) {
-		db.kickTrim()
-	}
 	return err
 }
 

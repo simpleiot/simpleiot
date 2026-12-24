@@ -63,11 +63,11 @@ const (
 	// PointTypeStoreStartLoad on an instance's root node is how long, in
 	// seconds, the store took to load current values at the last start.
 	PointTypeStoreStartLoad = "storeStartLoad"
-	// PointTypeStoreMsgsPerSubject on an instance's root node is the
-	// per-subject history the store keeps. The store lowers it when the
-	// store or disk runs short of space; raising it lets history grow
-	// again. It never goes above --storeMaxMsgsPerSubject.
-	PointTypeStoreMsgsPerSubject = "storeMsgsPerSubject"
+	// PointTypeStoreAge on an instance's root node is how long the
+	// instance keeps history, in seconds, 0 for no limit: the configured
+	// age, or the shorter one the store has set because it was short of
+	// space. The store writes it when it changes.
+	PointTypeStoreAge = "storeAge"
 
 	PointTypeReadOnly   = "readOnly"
 	PointTypeURI        = "uri"

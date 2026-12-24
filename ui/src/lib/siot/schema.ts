@@ -204,7 +204,7 @@ export const PointType = {
 	StoreHealth: "storeHealth",
 	StoreMetrics: "storeMetrics",
 	StoreMetricsPeriod: "storeMetricsPeriod",
-	StoreMsgsPerSubject: "storeMsgsPerSubject",
+	StoreAge: "storeAge",
 	StoreStartLoad: "storeStartLoad",
 	StoreStartNats: "storeStartNats",
 	Switch: "switch",

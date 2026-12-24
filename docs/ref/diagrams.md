@@ -200,7 +200,7 @@ Used in the [JavaScript client README](../../js/simpleiot-js/).
 
 ### Store trimming
 
-![the trimmer lowering the per-subject cap under pressure](images/store-trim.svg)
+![the trimmer shortening the age when the disk runs short of space](images/store-trim.svg)
 
 Used in [Store](store.md#trimming-when-space-runs-short).
 

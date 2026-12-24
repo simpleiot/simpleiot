@@ -71,8 +71,8 @@ func Args(args []string, flags *flag.FlagSet) (Options, error) {
 	flagUIAssetsDebug := flags.Bool("UIAssetsDebug", false, "Dump asset files for debugging")
 	flagProvisioningDir := flags.String("provisioningDir", "",
 		"directory of YAML files to apply at start-up and when they change (default <SIOT_DATA>/provisioning if it exists)")
-	flagStoreMaxMsgsPerSubject := flags.Int64("storeMaxMsgsPerSubject", 0,
-		"per-subject history retained in store streams (0 = default of 20000, -1 = unlimited); current state is always preserved")
+	flagStoreMaxAge := flags.String("storeMaxAge", "",
+		"how long the store keeps history: days such as '90d', a Go duration, or 'unlimited'; empty uses the default of 365d. Current values are always kept")
 	flagStoreCompression := flags.String("storeCompression", "",
 		"store file compression ('s2' or 'none'); empty uses the default of s2")
 	flagStoreSyncInterval := flags.String("storeSyncInterval", "",
@@ -252,16 +252,14 @@ func Args(args []string, flags *flag.FlagSet) (Options, error) {
 	// Store retention and durability
 	// =============================================
 
-	storeMaxMsgsPerSubject := *flagStoreMaxMsgsPerSubject
-	if storeMaxMsgsPerSubject == 0 {
-		if v := os.Getenv("SIOT_STORE_MAX_MSGS_PER_SUBJECT"); v != "" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil {
-				log.Println("Error parsing SIOT_STORE_MAX_MSGS_PER_SUBJECT:", err)
-				os.Exit(-1)
-			}
-			storeMaxMsgsPerSubject = n
-		}
+	storeMaxAgeS := *flagStoreMaxAge
+	if storeMaxAgeS == "" {
+		storeMaxAgeS = os.Getenv("SIOT_STORE_MAX_AGE")
+	}
+	storeMaxAge, err := ParseStoreAge(storeMaxAgeS)
+	if err != nil {
+		log.Println("Error parsing the store's maximum age:", err)
+		os.Exit(-1)
 	}
 
 	storeCompression := *flagStoreCompression
@@ -329,12 +327,49 @@ func Args(args []string, flags *flag.FlagSet) (Options, error) {
 		ProvisioningDir:      provisioningDir,
 		ProvisioningInterval: provisioningInterval,
 
-		StoreMaxMsgsPerSubject: storeMaxMsgsPerSubject,
-		StoreCompression:       storeCompression,
-		StoreSyncInterval:      storeSyncInterval,
-		StoreSyncAlways:        storeSyncAlways,
+		StoreMaxAge:       storeMaxAge,
+		StoreCompression:  storeCompression,
+		StoreSyncInterval: storeSyncInterval,
+		StoreSyncAlways:   storeSyncAlways,
 	}
 
 	return o, nil
 
+}
+
+// shortestStoreAge is the shortest history age the store accepts. It is also
+// the shortest the store sets when it is short of space.
+const shortestStoreAge = time.Hour
+
+// ParseStoreAge reads how long the store keeps history: a number of days
+// such as "90d", a Go duration such as "36h", or "unlimited". Empty is 0,
+// which selects the default, and unlimited is negative.
+func ParseStoreAge(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	switch v {
+	case "":
+		return 0, nil
+	case "unlimited":
+		return -1, nil
+	}
+
+	var age time.Duration
+	if days, ok := strings.CutSuffix(v, "d"); ok {
+		n, err := strconv.ParseFloat(days, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%q is not a number of days", v)
+		}
+		age = time.Duration(n * float64(24*time.Hour))
+	} else {
+		var err error
+		age, err = time.ParseDuration(v)
+		if err != nil {
+			return 0, fmt.Errorf("%q is not days such as 90d, a duration such as 36h, or unlimited", v)
+		}
+	}
+
+	if age < shortestStoreAge {
+		return 0, fmt.Errorf("%q is shorter than %v", v, shortestStoreAge)
+	}
+	return age, nil
 }
