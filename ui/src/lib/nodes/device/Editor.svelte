@@ -56,14 +56,21 @@
 		return age.value > 0 ? durationString(age.value * 1000) : "no limit"
 	})
 
+	// startTime formats a start-up time in seconds: milliseconds under one
+	// second, which is most starts, and seconds above it
+	function startTime(seconds: number): string {
+		if (seconds < 1) return `${Math.round(seconds * 1000)} ms`
+		return seconds.toFixed(1) + " s"
+	}
+
 	// how long the last start took: NATS opening the store, then the store
 	// loading current values
 	const storeStart = $derived.by(() => {
 		const parts: string[] = []
 		const nats = get(props.node.points, PointType.StoreStartNats)
-		if (nats) parts.push("NATS " + nats.value.toFixed(1) + " s")
+		if (nats) parts.push("NATS " + startTime(nats.value))
 		const load = get(props.node.points, PointType.StoreStartLoad)
-		if (load) parts.push("load " + load.value.toFixed(1) + " s")
+		if (load) parts.push("load " + startTime(load.value))
 		return parts.join(", ")
 	})
 
