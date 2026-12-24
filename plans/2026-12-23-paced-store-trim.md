@@ -374,9 +374,27 @@ instance that cannot start or stay up, such as one with a full disk.
   history stream whose state stream is not seeded.
 - It refuses to run while siot is using the store directory.
 - It prints each stream's progress, and the bytes counted and on disk before and
-  after. `--dry-run` lists what each stream would lose and changes nothing.
+  after. `-dryRun` lists what each stream would lose and changes nothing.
 - If Phase 2 shows NATS cannot expire with no free bytes, the command reports
   how much space it needs and exits before changing anything.
+
+### Result (2026-12-23)
+
+Implemented as `siot store trim -olderThan AGE [-dryRun]`, with the flag
+spelling the other commands use.
+
+- **The lock is new.** Nothing kept two processes off one store before. The
+  server and the command now take a lock file, `siot.lock`, in the data
+  directory, so a second `siot serve` on the same directory is refused as well.
+  Windows has no lock yet.
+- **A dry run counts** with a consumer that starts at the cutoff, so it reads no
+  messages.
+- **Measured on the 20 GB store under a 600 MB limit:** removing 8.7 M of 20.0 M
+  messages took about 20 s at 79 MB peak, and the store went from 5.2 GB to 2.9
+  GB on disk. The next start opened the store in 1.0 s and loaded in 12 ms.
+- **Not measured:** a disk with no free bytes at all. NATS deletes whole block
+  files for most of what it removes, so it should need little space, but that is
+  not shown.
 
 ## Tests
 

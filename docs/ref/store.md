@@ -261,6 +261,43 @@ STORE: trimming done, disk 2260.1 MB free of 14890.2 MB: history kept 27d1h48m0s
 The store trims only when it runs an embedded NATS server, since that is where
 it can measure its space.
 
+### Removing history with siot stopped
+
+`siot store trim` removes old history from a store while siot is stopped. Use it
+when an instance cannot start or stay up, such as one with a full disk.
+
+```
+systemctl stop siot
+SIOT_DATA=/var/lib/siot siot store trim -olderThan 30d -dryRun
+SIOT_DATA=/var/lib/siot siot store trim -olderThan 30d
+systemctl start siot
+```
+
+- **What it starts:** only the embedded NATS server, with no network listeners.
+  The store, the clients, the HTTP API, and sync do not run.
+- **What it removes:** history older than the age, by the same means as the
+  trimmer: it sets the age on each history stream and waits for NATS. Current
+  values are kept.
+- **`-dryRun`** reports how many messages each stream would lose and changes
+  nothing.
+- **A store in use is refused.** The server and this command take a lock on the
+  data directory (`siot.lock`), so the command exits if siot is still running.
+- **A stream it skips:** one whose current values are not yet in a state stream,
+  which is a store that has not started since upgrading. Start siot once first.
+- **Afterward:** the next start sets the configured age again, which removes
+  nothing more. Set a shorter `--storeMaxAge` if the store should stay smaller.
+
+```
+opened the store in 20ms
+before: 5183.2 MB on disk, 20021.3 MB before compression
+inst_A_A: 6638856 of 20002017 messages are older than 30d (oldest 2026-08-14 09:12), removing
+inst_A_A: 11273893 messages kept
+after: 2922.9 MB on disk, 11285.2 MB before compression
+```
+
+Messages keep aging while the command runs, so it can remove more than it
+counted first.
+
 ### Compression
 
 Streams are compressed with

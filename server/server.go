@@ -115,6 +115,7 @@ type Server struct {
 	nc                 *nats.Conn
 	options            Options
 	natsServer         *server.Server
+	storeUnlock        func()
 	startNats          time.Duration
 	clientTLS          *tls.Config
 	acmeHandler        http.Handler
@@ -195,6 +196,8 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 	auth := newAuthorizer(o.AuthToken, o.DeviceAuth)
 
 	var natsServer *server.Server
+	// releases the lock on the store the embedded server uses
+	storeUnlock := func() {}
 	// how long the embedded server took to start, which is the time
 	// JetStream took to open the store
 	var startNats time.Duration
@@ -224,6 +227,12 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 			jsDir = "jetstream"
 		}
 
+		// one process uses a store at a time
+		storeUnlock, err = lockStore(jsDir)
+		if err != nil {
+			return nil, nil, err
+		}
+
 		natsServer, err = newNatsServer(natsServerOptions{
 			Port:         o.NatsPort,
 			HTTPPort:     o.NatsMonitorPort,
@@ -240,6 +249,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 			SyncAlways:   o.StoreSyncAlways,
 		})
 		if err != nil {
+			storeUnlock()
 			return nil, nil, fmt.Errorf("error setting up nats server: %v", err)
 		}
 
@@ -253,6 +263,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		log.Printf("NATS server opened the store in %v", startNats.Round(time.Millisecond))
 		if !natsServer.ReadyForConnections(10 * time.Second) {
 			natsServer.Shutdown()
+			storeUnlock()
 			return nil, nil, fmt.Errorf("NATS server failed to start")
 		}
 
@@ -261,6 +272,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		o.NatsWSPort, err = natsWSPort(natsServer)
 		if err != nil {
 			natsServer.Shutdown()
+			storeUnlock()
 			return nil, nil, err
 		}
 	}
@@ -315,6 +327,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		nc:                 nc,
 		options:            o,
 		natsServer:         natsServer,
+		storeUnlock:        storeUnlock,
 		startNats:          startNats,
 		clientTLS:          clientTLS,
 		acmeHandler:        acmeHandler,
@@ -365,6 +378,7 @@ func (s *Server) Run() error {
 	if s.natsServer != nil {
 		g.Add(func() error {
 			s.natsServer.WaitForShutdown()
+			s.storeUnlock()
 			logLS("LS: Exited: nats server")
 			return fmt.Errorf("NATS server stopped")
 		}, func(_ error) {

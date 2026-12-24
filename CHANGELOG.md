@@ -13,6 +13,12 @@ For more details or to discuss releases, please visit the
 
 ### Added
 
+- **`siot store trim -olderThan 30d` removes old history while siot is
+  stopped.** Use it to free space on an instance that cannot start or stay up;
+  `-dryRun` reports what it would remove. Current values are kept. See the
+  [store reference](docs/ref/store.md#removing-history-with-siot-stopped).
+- **Only one siot uses a data directory at a time.** A second one started on the
+  same `SIOT_DATA` now exits with a message.
 - **Each start records how long it took.** The `storeStartNats` and
   `storeStartLoad` points on the root node, and the log, give the time NATS took
   to open the store and the time SIOT took to load current values. See

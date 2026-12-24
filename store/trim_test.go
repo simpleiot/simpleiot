@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -453,5 +454,118 @@ func TestAgeString(t *testing.T) {
 		if got := ageString(c.age); got != c.want {
 			t.Errorf("ageString(%v) = %q, want %q", c.age, got, c.want)
 		}
+	}
+}
+
+// TestTrimHistory covers what siot store trim runs: a dry run reports and
+// changes nothing, a run removes the history older than the age and keeps
+// every current value, and a stream without a seeded state stream is left
+// alone.
+func TestTrimHistory(t *testing.T) {
+	ns, nc := newTestNatsServer(t, t.TempDir())
+	defer ns.Shutdown()
+	defer nc.Close()
+	ctx := context.Background()
+
+	db, err := NewJetStreamDb(nc, "", JsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootID := db.rootNodeID()
+	name := streamName(rootID, rootID)
+
+	// a history stream as an earlier version left it, never seeded; it is
+	// for another boundary, so this store does not seed it
+	foreign, other := data.NewID(), data.NewID()
+	bare := streamName(foreign, other)
+	if _, err := db.js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:     bare,
+		Subjects: []string{streamCaptureSubject(foreign, other)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.js.Publish(ctx,
+		nodePointSubject(foreign, other, "N1", data.PointTypeValue, ""),
+		textPayload(data.PointTypeValue, "old")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.nodePoints(rootID, data.Points{
+		data.NewPointString(data.PointTypeDescription, "", "pump house")}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 50 {
+		if err := db.nodePoints(rootID, data.Points{
+			data.NewPointFloat(data.PointTypeValue, "", float64(i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(2 * time.Second)
+	for i := range 5 {
+		if err := db.nodePoints(rootID, data.Points{
+			data.NewPointFloat(data.PointTypeValue, "", float64(100+i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	msgs := func(n string) uint64 {
+		t.Helper()
+		s, err := db.js.Stream(ctx, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := s.Info(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.State.Msgs
+	}
+	before := msgs(name)
+
+	var lines []string
+	report := func(l string) { lines = append(lines, l) }
+	reported := func(want string) bool {
+		for _, l := range lines {
+			if strings.Contains(l, want) {
+				return true
+			}
+		}
+		return false
+	}
+
+	const age = time.Second
+	if err := TrimHistory(ctx, db.js, age, true, report); err != nil {
+		t.Fatal("dry run:", err)
+	}
+	if got := msgs(name); got != before {
+		t.Fatalf("a dry run left %v of %v messages", got, before)
+	}
+	if got := streamConfig(t, db, name).MaxAge; got != defaultMaxAge {
+		t.Fatalf("a dry run set the age to %v", got)
+	}
+	if !reported(name+": ") || !reported("are older than") {
+		t.Fatalf("the dry run did not report the stream: %q", lines)
+	}
+	if !reported(bare + ": skipped") {
+		t.Fatalf("the stream without a state stream was not skipped: %q", lines)
+	}
+
+	lines = nil
+	if err := TrimHistory(ctx, db.js, age, false, report); err != nil {
+		t.Fatal("trim:", err)
+	}
+	stateWait(t, "NATS to remove the old history", func() bool {
+		return msgs(name) <= 5
+	})
+	if got := msgs(bare); got != 1 {
+		t.Fatalf("the skipped stream holds %v messages, want 1", got)
+	}
+	desc := nodePointSubject(rootID, rootID, rootID, data.PointTypeDescription, "")
+	if got := stateText(t, db, client.StateStreamName(rootID, rootID), desc); got != "pump house" {
+		t.Fatalf("the description is %q in the state stream, want pump house", got)
+	}
+
+	if err := TrimHistory(ctx, db.js, 0, false, report); err == nil {
+		t.Fatal("an age of zero was accepted")
 	}
 }

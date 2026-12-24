@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
 )
 
@@ -115,18 +116,155 @@ func (db *DbJetStream) applyHistoryPolicy(ctx context.Context, history jetstream
 	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()
 
-	cfg.MaxAge = age
+	setHistoryAge(&cfg, age)
 	cfg.MaxMsgsPerSubject = -1
 	cfg.Compression = compression
+	if _, err := db.js.UpdateStream(ctx, cfg); err != nil {
+		return fmt.Errorf("error applying storage policy to %v: %w", cfg.Name, err)
+	}
+	return nil
+}
+
+// setHistoryAge sets how long a history stream keeps messages, 0 for no
+// limit.
+func setHistoryAge(cfg *jetstream.StreamConfig, age time.Duration) {
+	cfg.MaxAge = age
 	// NATS refuses an age shorter than the window it checks for
 	// duplicate message IDs in, two minutes unless set
 	if age > 0 && cfg.Duplicates > age {
 		cfg.Duplicates = age
 	}
-	if _, err := db.js.UpdateStream(ctx, cfg); err != nil {
-		return fmt.Errorf("error applying storage policy to %v: %w", cfg.Name, err)
+}
+
+// trimWait is how long TrimHistory waits for NATS to remove what one stream
+// holds past the age, and trimPoll how often it looks.
+const (
+	trimWait = time.Hour
+	trimPoll = 2 * time.Second
+)
+
+// TrimHistory removes history older than age from every history stream the
+// js context reaches, and waits until NATS has removed it. It is what siot
+// store trim runs with siot stopped, and it sets the age as the trimmer
+// does. A stream whose state stream does not yet hold every current value
+// is left alone, since an old message may be the only copy of one. With
+// dryRun it reports what each stream would lose and changes nothing. Each
+// line of progress goes to report.
+//
+// The age stays on the streams until siot starts, which sets the configured
+// age again and removes nothing.
+func TrimHistory(ctx context.Context, js jetstream.JetStream, age time.Duration,
+	dryRun bool, report func(string)) error {
+
+	if age <= 0 {
+		return errors.New("the age to trim to must be more than zero")
+	}
+
+	var names []string
+	lister := js.StreamNames(ctx, jetstream.WithStreamListSubject("inst.>"))
+	for name := range lister.Name() {
+		names = append(names, name)
+	}
+	if err := lister.Err(); err != nil {
+		return fmt.Errorf("error listing streams: %w", err)
+	}
+	if len(names) == 0 {
+		report("the store holds no history streams")
+	}
+
+	for _, name := range names {
+		if err := trimStream(ctx, js, name, age, dryRun, report); err != nil {
+			return fmt.Errorf("%v: %w", name, err)
+		}
 	}
 	return nil
+}
+
+func trimStream(ctx context.Context, js jetstream.JetStream, name string,
+	age time.Duration, dryRun bool, report func(string)) error {
+
+	history, err := js.Stream(ctx, name)
+	if err != nil {
+		return err
+	}
+	info := history.CachedInfo()
+
+	boundary, origin, ok := streamBoundaryOrigin(info.Config)
+	if !ok {
+		return nil
+	}
+	state, err := js.Stream(ctx, client.StateStreamName(boundary, origin))
+	if err != nil || state.CachedInfo().Config.Metadata[stateSeededKey] == "" {
+		report(fmt.Sprintf("%v: skipped, its current values are not yet in a "+
+			"state stream; start siot once to copy them", name))
+		return nil
+	}
+
+	total := info.State.Msgs
+	if total == 0 {
+		report(fmt.Sprintf("%v: empty", name))
+		return nil
+	}
+
+	// the messages a consumer starting at the cutoff has ahead of it are
+	// the ones the age keeps
+	cutoff := time.Now().Add(-age)
+	c, err := history.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
+		DeliverPolicy:     jetstream.DeliverByStartTimePolicy,
+		OptStartTime:      &cutoff,
+		AckPolicy:         jetstream.AckNonePolicy,
+		MemoryStorage:     true,
+		InactiveThreshold: time.Minute,
+	})
+	if err != nil {
+		return fmt.Errorf("error counting the messages to keep: %w", err)
+	}
+	kept := c.CachedInfo().NumPending
+	_ = history.DeleteConsumer(ctx, c.CachedInfo().Name)
+	if kept > total {
+		kept = total
+	}
+
+	summary := fmt.Sprintf("%v: %v of %v messages are older than %v (oldest %v)",
+		name, total-kept, total, ageString(age),
+		info.State.FirstTime.Local().Format("2006-01-02 15:04"))
+	if dryRun || kept == total {
+		report(summary)
+		return nil
+	}
+	report(summary + ", removing")
+
+	cfg := info.Config
+	setHistoryAge(&cfg, age)
+	// NATS removes much of what is too old before it answers
+	uctx, cancel := context.WithTimeout(ctx, trimWait)
+	_, err = js.UpdateStream(uctx, cfg)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("error setting the age: %w", err)
+	}
+
+	deadline := time.Now().Add(trimWait)
+	for {
+		info, err := history.Info(ctx)
+		if err != nil {
+			return err
+		}
+		if info.State.Msgs == 0 || time.Since(info.State.FirstTime) <= age+trimSlack {
+			report(fmt.Sprintf("%v: %v messages kept", name, info.State.Msgs))
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("NATS is still removing messages after %v", trimWait)
+		}
+		report(fmt.Sprintf("%v: %v messages left", name, info.State.Msgs))
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(trimPoll):
+		}
+	}
 }
 
 // applyHistoryPolicyAll applies the storage policy to every history stream.
