@@ -31,7 +31,8 @@ Two limits apply:
 - Stream retention bounds how far behind a client can fall. By default the store
   keeps one year of points, and less when the disk runs short of space. If a
   client is down longer than the store keeps history, the points older than that
-  are gone from the stream and will be missing from the database.
+  are gone from the stream and will be missing from the database. See
+  [Store](../ref/store.md#retention-and-durability) for the setting.
 - High-rate points are not stored in streams. They are delivered live and are
   not recovered after downtime, including downtime of the database itself.
 

@@ -197,6 +197,8 @@ purges the old subjects; ownership follows the tree.
 History streams keep **one year** of messages by default, and NATS removes what
 is older. The age is the only retention setting.
 
+![the settings and commands that set how long history is kept, their defaults, and where the age in effect shows](images/store-retention.svg)
+
 - **Current values are not history.** Each stream's
   [state stream](#state-streams) keeps the newest message of every subject and
   has no age limit. A configuration point written once, years ago, is still
