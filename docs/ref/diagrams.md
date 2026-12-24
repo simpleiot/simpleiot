@@ -242,13 +242,7 @@ Used in [Synchronization](sync.md).
 
 ### Catch-up with current values first
 
-![the hub receives current values and new points ahead of the backlog](images/sync-catchup.svg)
-
-Used in [Synchronization](sync.md).
-
-### Snapshot alongside the history
-
-![the push pump forwards snapshot messages alongside the history](images/sync-snapshot-flow.svg)
+![the hub receives current values ahead of the backlog](images/sync-catchup.svg)
 
 Used in [Synchronization](sync.md).
 

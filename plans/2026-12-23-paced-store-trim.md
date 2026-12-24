@@ -236,39 +236,55 @@ the age, or the trimmer shortened the age during a backlog. The expired messages
 then never reach the other side. For a subject that has been idle since, that
 includes its current value.
 
-Today a snapshot sends current values ahead of a backlog on `snap.…` subjects,
-and the receiving store merges them into its caches without storing them. The
+Before, a snapshot sent current values ahead of a backlog on `snap.…` subjects,
+and the receiving store merged them into its caches without storing them. The
 state stream replaces it, and the values are stored.
 
-- When a pump starts with a backlog, it also reads the state stream and
+- When a pump starts with a backlog, it first reads the state stream and
   publishes those messages to the receiving side on their storage subjects, as
-  it does history. It keeps reading the state stream until the history has
-  caught up, so values written during a long catch-up arrive without waiting for
-  it.
-- The pump asks the state stream for messages stored since the time of the last
-  history message it delivered. A state message is always stored after the
-  history message it copies, so none is missed. When that history message has
-  expired, the pump reads the whole state stream.
+  it does history. The history follows.
+- The pump asks the state stream for messages stored since the first message of
+  its backlog. When history has aged out past what the receiving side
+  acknowledged, it reads the whole state stream. It sees that in one of two
+  ways: the backlog does not start right after the ack floor, or it starts at
+  the oldest message the history holds, since NATS moves the floor past messages
+  it removes.
+- A backlog that fits in one window is sent as it is.
 - A subject whose newest message has expired has no older history left, so its
   state message is the only one sent, and the receiving side stores it.
 - Other subjects that changed are sent twice: once from the state stream and
   once when the history reaches them. The receiving store merges by point time,
-  so the repeat changes nothing. This is the same traffic the snapshot sends
-  today.
+  so the repeat changes nothing.
+- The current values go before the history, not alongside it. A current value
+  sent alongside could arrive after a newer history message and become the
+  subject's last stored value. A point written during a catch-up therefore
+  arrives with the history.
 - During a catch-up the receiving side stores a subject's newest value before
   its older history. Its caches keep the newest value. Its own state stream
   holds an older value for a busy subject until the history catches up, and a
   restart in that window loads it until the next session resends.
-- If the expiry passes the pump again during a backlog, the pump restarts and
-  sends from the state stream again.
 - A pump does not hold back expiry. An offline peer must not keep the disk full.
-- Remove the snapshot: `runSnapshot` and its settings in `client/sync.go`,
+- The snapshot is removed: `runSnapshot` and its settings in `client/sync.go`,
   `SnapshotPrefix` and `SubjectSnapshot` in `client/subject.go`,
   `handleSnapshot` and its subscription in the store, and the `snap.…` publish
   permission in `server/auth.go`.
 - A device reads its upstream's state stream for the pull direction, so
-  `devicePermissions` allows a consumer on `state_<boundary>_<origin>` wherever
-  it allows one on the history stream. Update `server/auth_spike_test.go`.
+  `devicePermissions` allows an ephemeral consumer on `state_<device>_<root>`.
+
+### Result (2026-12-23)
+
+- Implemented as above, in `store/state.go`, `store/replica.go`, and
+  `client/sync.go`.
+- A replica's consumer still reads its history stream, so local clients see
+  every replicated point. It now starts after the history the state stream
+  covers instead of at the last message of each subject.
+- The store also reads the end of a history stream that NATS has not copied to
+  the state stream yet. Each copied message carries its history sequence, so the
+  store knows where to continue.
+- On the 20 GB test store under a 600 MB limit, the first start copied 2,512
+  current values in 9.6 s, and the next start loaded them in 12 ms.
+- That first start showed that siot stopped itself when loading the store took
+  more than nine seconds. The start-up deadline now begins after the load.
 
 ## Phase 4: History retention by age
 

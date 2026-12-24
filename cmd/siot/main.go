@@ -151,13 +151,26 @@ func runServer(args []string, version string, id string) error {
 	}
 	siot.AddClient(clients)
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*9)
+	ctx, cancel := context.WithCancel(context.Background())
 
 	// add check to make sure server started
 	chStartCheck := make(chan struct{})
 	g.Add(func() error {
-		err := siot.WaitStart(ctx)
+		// loading the store is not held to the deadline: its time depends
+		// on how much the store holds
+		if err := siot.WaitLoad(ctx); err != nil {
+			<-chStartCheck
+			return nil
+		}
+
+		startCtx, startCancel := context.WithTimeout(ctx, time.Second*9)
+		defer startCancel()
+		err := siot.WaitStart(startCtx)
 		if err != nil {
+			if ctx.Err() != nil {
+				<-chStartCheck
+				return nil
+			}
 			return errors.New("timeout waiting for SIOT to start")
 		}
 		log.Println("SIOT started")

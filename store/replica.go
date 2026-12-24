@@ -215,60 +215,62 @@ func (rm *replicaManager) applyPolicy(cfg jetstream.StreamConfig) {
 	}
 }
 
-// consumeReplica starts an ordered consumer on one replica stream.
-// Only the tip of each subject matters to the caches, so the consumer
-// starts at the last message per subject rather than replaying the whole
-// stream, which on a large replica took minutes of CPU at every start.
-// Tips already merged by the startup pre-population merge again as no
-// change; broadcasts are gated until the backlog drains.
+// consumeReplica merges a replica stream's current values into the caches,
+// then starts an ordered consumer on its history from the first message
+// they do not cover. The current values come from the state stream, so
+// starting does not read the history, which on a large replica took minutes
+// of CPU at every start. Values already merged by the start-up load merge
+// again as no change, and one broadcast per changed subject follows the
+// catch-up.
 func (rm *replicaManager) consumeReplica(name, origin string) (jetstream.ConsumeContext, error) {
 	ctx := rm.ctx
 
-	s, err := rm.db.js.Stream(ctx, name)
+	history, err := rm.db.js.Stream(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 
-	c, err := s.OrderedConsumer(ctx, jetstream.OrderedConsumerConfig{
-		DeliverPolicy: jetstream.DeliverLastPerSubjectPolicy,
-	})
+	state, err := rm.db.ensureStateStream(ctx, history)
 	if err != nil {
 		return nil, err
 	}
 
 	// pending holds the last raw payload per storage subject that
-	// changed a tip during catch-up; flushed as one broadcast per
-	// subject when the backlog drains
+	// changed a tip during catch-up, broadcast once it is complete
 	pending := make(map[string][]byte)
-	caughtUp := false
+	catchUp := func(subject string, payload []byte) {
+		if rm.db.mergeReplicaMsg(subject, payload, origin, true) {
+			pending[subject] = payload
+		}
+	}
+
+	_, next, err := rm.db.readState(ctx, state, catchUp)
+	if err != nil {
+		return nil, err
+	}
+
+	// the part of the history the state stream does not hold yet, which
+	// is empty unless the instance stopped uncleanly or is busy
+	next, err = rm.db.readHistoryTail(ctx, history, next, catchUp)
+	if err != nil {
+		return nil, err
+	}
+
+	for subj, payload := range pending {
+		rm.db.broadcastReplica(subj, payload, origin)
+	}
+
+	c, err := history.OrderedConsumer(ctx, jetstream.OrderedConsumerConfig{
+		DeliverPolicy: jetstream.DeliverByStartSequencePolicy,
+		OptStartSeq:   next,
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return c.Consume(func(msg jetstream.Msg) {
-		changed := rm.db.mergeReplicaMsg(msg.Subject(), msg.Data(), origin, true)
-
-		backlog := uint64(0)
-		if meta, err := msg.Metadata(); err == nil {
-			backlog = meta.NumPending
-		}
-
-		switch {
-		case caughtUp:
-			if changed {
-				rm.db.broadcastReplica(msg.Subject(), msg.Data(), origin)
-			}
-		case backlog > 0:
-			if changed {
-				pending[msg.Subject()] = msg.Data()
-			}
-		default:
-			// backlog drained: flush held tips, then this message
-			for subj, payload := range pending {
-				rm.db.broadcastReplica(subj, payload, origin)
-			}
-			pending = nil
-			if changed {
-				rm.db.broadcastReplica(msg.Subject(), msg.Data(), origin)
-			}
-			caughtUp = true
+		if rm.db.mergeReplicaMsg(msg.Subject(), msg.Data(), origin, true) {
+			rm.db.broadcastReplica(msg.Subject(), msg.Data(), origin)
 		}
 	})
 }
@@ -570,35 +572,6 @@ func (db *DbJetStream) releaseReplica(id string) {
 			visited[e.Down] = true
 			frontier = append(frontier, e.Down)
 		}
-	}
-}
-
-// handleSnapshot merges a snapshot message from a sync pump. While a pump
-// catches up a backlog, it sends the newest message of each subject that
-// changed, and then each new message, as a core NATS message on
-// snap.<boundary>.<origin>.<rest>, the storage subject with snap in place of
-// inst. The same messages reach the replica stream later with the history;
-// they merge as no change then.
-//
-// A snapshot is merged and broadcast like a live replica message, but it
-// never enters the replica stream, so the stream's last message per subject
-// stays the current value. One that claims this instance as its origin is
-// dropped: replicaWait trusts streams this instance wrote, and a snapshot
-// must not be able to claim that trust.
-func (db *DbJetStream) handleSnapshot(msg *nats.Msg) {
-	tok := strings.SplitN(msg.Subject, ".", 4)
-	if len(tok) < 4 || tok[0] != client.SnapshotPrefix {
-		return
-	}
-
-	origin := tok[2]
-	if origin == db.meta.RootID {
-		return
-	}
-
-	subject := "inst." + tok[1] + "." + tok[2] + "." + tok[3]
-	if db.mergeReplicaMsg(subject, msg.Data, origin, true) {
-		db.broadcastReplica(subject, msg.Data, origin)
 	}
 }
 

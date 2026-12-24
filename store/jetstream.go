@@ -14,6 +14,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
 )
 
@@ -102,6 +103,9 @@ type DbJetStream struct {
 	// stream per process
 	streamMu sync.Mutex
 	streams  map[string]jetstream.Stream
+	// states caches handles for state streams that exist and are seeded
+	// (see state.go)
+	states map[string]jetstream.Stream
 
 	// held keeps replica stream messages that are not yet in their
 	// boundary, by the node each waits on, then by subject (see
@@ -213,6 +217,7 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		pointOrigin: make(map[string]map[string]string),
 		localPoints: make(map[string]bool),
 		streams:     make(map[string]jetstream.Stream),
+		states:      make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
 		trimKick:    make(chan struct{}, 1),
 	}
@@ -355,6 +360,10 @@ func (db *DbJetStream) ensureOriginStreamFor(boundaryID, originID string) (jetst
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error creating stream %v: %v", name, err)
+	}
+
+	if _, err := db.ensureStateStream(ctx, s); err != nil {
+		return nil, err
 	}
 
 	db.streamMu.Lock()
@@ -662,8 +671,8 @@ func (db *DbJetStream) edgePoints(nodeID, parentID string, points data.Points) e
 
 	// Load existing edge points from this instance's own stream tip
 	var dbPoints data.Points
-	existing, err := s.GetLastMsgForSubject(ctx, subject)
-	if err != nil && !errors.Is(err, jetstream.ErrMsgNotFound) {
+	existing, err := db.lastOwnMsg(ctx, s, subject)
+	if err != nil {
 		return fmt.Errorf("error getting last edge msg for %v: %v", subject, err)
 	}
 	if existing != nil {
@@ -889,30 +898,63 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 }
 
 // purgeNodeSubjects removes a node's subjects (its points and its child
-// edges) from this instance's origin stream for each boundary listed.
+// edges) from this instance's origin stream for each boundary listed, and
+// from that stream's state stream: NATS copies messages to a state stream,
+// not purges. The history goes first, so a stop in between leaves current
+// values that the next purge still finds.
 func (db *DbJetStream) purgeNodeSubjects(nodeID string, boundaries []string) error {
 	ctx := context.Background()
 	self := db.meta.RootID
 
 	for _, b := range boundaries {
-		name := streamName(b, self)
-
-		s, err := db.js.Stream(ctx, name)
-		if errors.Is(err, jetstream.ErrStreamNotFound) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("error getting stream %v: %v", name, err)
-		}
-
 		filter := fmt.Sprintf("inst.%v.%v.%v.>", b, self, nodeID)
-		err = s.Purge(ctx, jetstream.WithPurgeSubject(filter))
-		if err != nil {
-			return fmt.Errorf("error purging %v: %v", filter, err)
+
+		for _, p := range []struct{ name, filter string }{
+			{streamName(b, self), filter},
+			{client.StateStreamName(b, self), client.StateSubject(filter)},
+		} {
+			s, err := db.js.Stream(ctx, p.name)
+			if errors.Is(err, jetstream.ErrStreamNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("error getting stream %v: %v", p.name, err)
+			}
+
+			err = s.Purge(ctx, jetstream.WithPurgeSubject(p.filter))
+			if err != nil {
+				return fmt.Errorf("error purging %v: %v", p.filter, err)
+			}
 		}
 	}
 
 	return nil
+}
+
+// lastOwnMsg returns the newest message this instance stored on a subject,
+// nil if there is none. The history stream has it as soon as it is written.
+// A subject whose history has aged out is read from the state stream, which
+// keeps the newest message of every subject.
+func (db *DbJetStream) lastOwnMsg(ctx context.Context, history jetstream.Stream,
+	subject string) (*jetstream.RawStreamMsg, error) {
+
+	msg, err := history.GetLastMsgForSubject(ctx, subject)
+	if err == nil {
+		return msg, nil
+	}
+	if !errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil, err
+	}
+
+	state, err := db.ensureStateStream(ctx, history)
+	if err != nil {
+		return nil, err
+	}
+	msg, err = state.GetLastMsgForSubject(ctx, client.StateSubject(subject))
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil, nil
+	}
+	return msg, err
 }
 
 // loadAllStreams loads the current values of every boundary-origin stream
@@ -955,31 +997,105 @@ func (db *DbJetStream) loadAllStreams() (streams, subjects int, err error) {
 	return streams, subjects, nil
 }
 
-// loadStream merges one stream's subject tips into the edge and point
-// caches. It is safe to call concurrently with live writes and more
-// than once per stream (the tip merge is idempotent); Stage 3 uses this
-// same path when a replica stream appears at runtime.
+// loadStream merges one stream's current values into the edge and point
+// caches, and returns how many subjects it read. The values come from the
+// stream's state stream, then from any history NATS has not copied there
+// yet. It is safe to call concurrently with live writes and more than once
+// per stream (the tip merge is idempotent).
 func (db *DbJetStream) loadStream(cfg jetstream.StreamConfig) (subjects int, err error) {
-	boundary, origin, ok := streamBoundaryOrigin(cfg)
+	_, origin, ok := streamBoundaryOrigin(cfg)
 	if !ok {
 		// not a boundary-origin stream (e.g. a KV backing stream)
 		return 0, nil
 	}
 
 	ctx := context.Background()
-	s, err := db.js.Stream(ctx, cfg.Name)
+	history, err := db.js.Stream(ctx, cfg.Name)
 	if err != nil {
 		return 0, err
 	}
 
-	subjects = db.loadEdgeSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.ep.>", boundary, origin))
-	subjects += db.loadPointSubjects(s, origin, fmt.Sprintf("inst.%v.%v.*.p.>", boundary, origin))
+	state, err := db.ensureStateStream(ctx, history)
+	if err != nil {
+		return 0, err
+	}
 
-	return subjects, nil
+	merge := func(subject string, payload []byte) {
+		db.mergeStoredMsg(subject, payload, origin, false)
+	}
+
+	subjects, next, err := db.readState(ctx, state, merge)
+	if err != nil {
+		return subjects, err
+	}
+
+	_, err = db.readHistoryTail(ctx, history, next, merge)
+
+	return subjects, err
 }
 
-// loadPointSubjects merges the tips of all node point subjects matching
-// filter into the point cache, and returns how many subjects it read.
+// mergeStoredMsg merges one stored message into the caches, and reports
+// whether it changed a current value. subject is the storage subject:
+// inst.<boundary>.<origin>.<nodeID>.p.<type>.<key> for node points or
+// inst.<boundary>.<origin>.<parentID>.ep.<childID> for edge points.
+func (db *DbJetStream) mergeStoredMsg(subject string, payload []byte, origin string, live bool) bool {
+	if origin != db.meta.RootID {
+		// a replica's messages are checked against its boundary. They
+		// come in no particular order, so one whose node has not been
+		// placed yet is held until it is.
+		return db.mergeReplicaMsg(subject, payload, origin, live)
+	}
+
+	tok := strings.Split(subject, ".")
+
+	pts, err := data.DecodePoints(payload)
+	if err != nil {
+		log.Printf("error decoding points from %v: %v", subject, err)
+		return false
+	}
+
+	switch {
+	case len(tok) == 7 && tok[4] == "p":
+		if tok[1] == db.meta.RootID {
+			db.markLocalPoints(tok[3])
+		}
+
+		changed := false
+		for _, p := range pts {
+			if p.Type == "" {
+				p.Type = tok[5]
+			}
+			if p.Key == "" {
+				p.Key = tok[6]
+			}
+			if db.mergePointTip(tok[3], p, origin) {
+				changed = true
+			}
+		}
+		return changed
+
+	case len(tok) == 6 && tok[4] == "ep":
+		parentID, childID := tok[3], tok[5]
+
+		nodeType := ""
+		for _, p := range pts {
+			if p.Type == data.PointTypeNodeType {
+				nodeType = p.Txt()
+				break
+			}
+		}
+
+		changed := db.edgeCache.MergeEdgePoints(parentID, childID, nodeType, origin, pts)
+		db.releaseReplica(childID)
+		return changed
+	}
+
+	return false
+}
+
+// loadPointSubjects merges the message of each node point subject matching
+// filter in a state stream into the point cache, and returns how many
+// subjects it read.
 func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter string) int {
 	ctx := context.Background()
 
@@ -990,111 +1106,19 @@ func (db *DbJetStream) loadPointSubjects(s jetstream.Stream, origin, filter stri
 	}
 
 	for subject := range info.State.Subjects {
-		// inst.<boundary>.<origin>.<nodeID>.p.<type>.<key>
-		tok := strings.Split(subject, ".")
-		if len(tok) != 7 || tok[4] != "p" {
-			continue
-		}
-
 		msg, err := s.GetLastMsgForSubject(ctx, subject)
 		if err != nil {
 			log.Printf("error getting last msg for %v: %v", subject, err)
 			continue
 		}
 
-		if origin != db.meta.RootID {
-			db.mergeReplicaMsg(subject, msg.Data, origin, false)
-			continue
-		}
-
-		pts, err := data.DecodePoints(msg.Data)
-		if err != nil {
-			log.Printf("error decoding point from %v: %v", subject, err)
-			continue
-		}
-
-		if tok[1] == db.meta.RootID {
-			db.markLocalPoints(tok[3])
-		}
-
-		for _, p := range pts {
-			if p.Type == "" {
-				p.Type = tok[5]
-			}
-			if p.Key == "" {
-				p.Key = tok[6]
-			}
-			db.mergePointTip(tok[3], p, origin)
-		}
+		db.mergeStoredMsg(client.StorageSubject(subject), msg.Data, origin, false)
 	}
 
 	return len(info.State.Subjects)
 }
 
-// loadEdgeSubjects merges the tips of all edge point subjects matching
-// filter into the edge cache.
-func (db *DbJetStream) loadEdgeSubjects(s jetstream.Stream, origin, filter string) int {
-	ctx := context.Background()
-
-	info, err := s.Info(ctx, jetstream.WithSubjectFilter(filter))
-	if err != nil {
-		log.Printf("error getting stream info for %v: %v", filter, err)
-		return 0
-	}
-
-	for subject := range info.State.Subjects {
-		// inst.<boundary>.<origin>.<parentID>.ep.<childID>
-		tok := strings.Split(subject, ".")
-		if len(tok) != 6 || tok[4] != "ep" {
-			continue
-		}
-		parentID, childID := tok[3], tok[5]
-
-		if parentID == "root" && origin != db.meta.RootID {
-			// every instance anchors its own tree with the virtual
-			// "root" parent, so a replica stream carries the edge that
-			// makes its origin a root. Loading it here would give this
-			// instance a second root node (see mergeReplicaMsg, which
-			// applies the same rule on the live path).
-			continue
-		}
-
-		msg, err := s.GetLastMsgForSubject(ctx, subject)
-		if err != nil {
-			log.Printf("error getting edge tip for %v: %v", subject, err)
-			continue
-		}
-
-		if origin != db.meta.RootID {
-			// a replica's edges are checked against its boundary;
-			// subjects come in no particular order, so an edge whose
-			// parent has not been placed yet is held until it is
-			db.mergeReplicaMsg(subject, msg.Data, origin, false)
-			continue
-		}
-
-		pts, err := data.DecodePoints(msg.Data)
-		if err != nil {
-			log.Printf("error decoding edge points from %v: %v", subject, err)
-			continue
-		}
-
-		nodeType := ""
-		for _, p := range pts {
-			if p.Type == data.PointTypeNodeType {
-				nodeType = p.Txt()
-				break
-			}
-		}
-
-		db.edgeCache.MergeEdgePoints(parentID, childID, nodeType, origin, pts)
-		db.releaseReplica(childID)
-	}
-
-	return len(info.State.Subjects)
-}
-
-// loadNodePoints merges one node's current points, read from all
+// loadNodePoints merges one node's current points, read from the state
 // streams of its owning boundary, into the point cache.
 func (db *DbJetStream) loadNodePoints(boundary, nodeID string) error {
 	ctx := context.Background()
@@ -1108,13 +1132,18 @@ func (db *DbJetStream) loadNodePoints(boundary, nodeID string) error {
 			continue
 		}
 
-		s, err := db.js.Stream(ctx, si.Config.Name)
+		history, err := db.js.Stream(ctx, si.Config.Name)
 		if err != nil {
 			log.Printf("error getting stream %v: %v", si.Config.Name, err)
 			continue
 		}
+		state, err := db.ensureStateStream(ctx, history)
+		if err != nil {
+			log.Printf("error getting state stream of %v: %v", si.Config.Name, err)
+			continue
+		}
 
-		db.loadPointSubjects(s, o, fmt.Sprintf("inst.%v.%v.%v.p.>", b, o, nodeID))
+		db.loadPointSubjects(state, o, fmt.Sprintf("state.%v.%v.%v.p.>", b, o, nodeID))
 	}
 
 	return lister.Err()
@@ -1446,7 +1475,8 @@ func (db *DbJetStream) reset() error {
 	// Delete all boundary-origin streams
 	streamLister := db.js.ListStreams(ctx)
 	for si := range streamLister.Info() {
-		if strings.HasPrefix(si.Config.Name, "inst_") {
+		if strings.HasPrefix(si.Config.Name, "inst_") ||
+			strings.HasPrefix(si.Config.Name, "state_") {
 			err := db.js.DeleteStream(ctx, si.Config.Name)
 			if err != nil {
 				return fmt.Errorf("error deleting stream %v: %v", si.Config.Name, err)
@@ -1469,6 +1499,7 @@ func (db *DbJetStream) reset() error {
 	db.pointMu.Unlock()
 	db.streamMu.Lock()
 	db.streams = make(map[string]jetstream.Stream)
+	db.states = make(map[string]jetstream.Stream)
 	db.streamMu.Unlock()
 
 	// Preserve root ID and re-initialize

@@ -93,7 +93,8 @@ siot_test_ui
 - `client/` - Client implementations (most functionality lives here)
 - `api/` - HTTP API handlers and routing
 - `data/` - Core data structures (Node, Point, etc.)
-- `store/` - JetStream storage layer (boundary-origin streams, see ADR-7)
+- `store/` - JetStream storage layer (boundary-origin streams, see ADR-7; each
+  has a state stream holding its current values, see `store/state.go`)
 - `ui/` - Svelte web UI, served at `/`
 - `js/simpleiot-js/` - the browser client the Svelte UI bundles
 - `python/` - the `simpleiot` Python client, published to PyPI (see

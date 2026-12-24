@@ -588,7 +588,37 @@ of each subject that changed, then each new message, as core NATS messages on
 `snap.<boundary>.<origin>.…`. The receiving store merges them into its caches
 without storing them, so a replica stream's last message per subject is still
 its current value. Only changed subjects, and points written during catch-up,
-cross the link twice. See [Offline catch-up](../ref/sync.md#offline-catch-up).
+cross the link twice.
+
+### Current state and history in separate streams (2026-12-23)
+
+Each boundary-origin stream kept both current state and history, with a count of
+messages per subject as its only limit. That limit is the one policy that never
+removes a subject's newest message, and it is also expensive to apply: NATS
+finds the oldest messages of each subject throughout the stream. On a store of
+20 million messages, lowering it stalled the server and took more memory than
+the host had. Loading current values at start-up read the history for the same
+reason.
+
+The NATS maintainers recommend two streams for this
+([nats-server #5811](https://github.com/nats-io/nats-server/issues/5811)), and
+the store now has them:
+
+- `inst_<boundary>_<origin>` keeps the history and is limited by age, which
+  removes whole blocks from its oldest end.
+- `state_<boundary>_<origin>` keeps one message per subject and has no age
+  limit. NATS copies each message into it from the history stream, so SIOT still
+  publishes a point once and only one stream crosses the link.
+
+The state stream is fed by a source and seeded by the store, not a mirror: NATS
+fills a mirror by replaying its whole origin. The cost is that each point is
+written to disk twice.
+
+The snapshot above is replaced. A pump with a backlog reads current values from
+the state stream and stores them on the receiving side before the history, so a
+value whose history has aged out still arrives. See
+[state streams](../ref/store.md#state-streams) and
+[Offline catch-up](../ref/sync.md#offline-catch-up).
 
 ## Experiments
 

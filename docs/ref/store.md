@@ -152,9 +152,37 @@ across all `inst_<boundaryID>_*` streams, under one rule:
 
 The store holds this merged state in two in-memory caches — an edge cache (the
 tree) and a point cache (current points) — populated by reading every stream's
-subject tips at startup. The caches are the read path; queries never touch
+current values at startup. The caches are the read path; queries never touch
 JetStream. Writes check the cache tip first, append to the stream, then update
 the cache, with a load-on-miss backstop.
+
+### State streams
+
+Each boundary-origin stream has a second stream beside it,
+`state_<boundaryID>_<originID>`, that keeps one message per subject: the newest.
+The stream `inst_<boundaryID>_<originID>` keeps the history.
+
+- **NATS fills it.** The state stream has the history stream as a source, with
+  the subject prefix changed from `inst` to `state`. SIOT publishes each point
+  once, and NATS copies it.
+- **Current values do not depend on the history.** A limit on the history stream
+  cannot remove a current value, however long ago it was written.
+- **Start-up reads it.** The state stream stays small however long the history
+  grows, so loading current values does not read the history. The store then
+  reads any history NATS had not copied yet, which is empty unless the instance
+  stopped uncleanly.
+- **Sync reads it** to send current values ahead of a backlog; see
+  [Offline catch-up](sync.md#offline-catch-up).
+- **A node that leaves a boundary** is removed from both streams.
+
+Each point is stored twice, once in each stream. The state stream replaces a
+subject's message in place, so it costs disk writes and little space: in
+testing, about four times the bytes written per point and twice the CPU.
+
+On the first start after an upgrade from a version without state streams, the
+store creates each state stream and copies the newest message of each subject
+into it. That takes about as long as loading current values did before, once.
+The start-up deadline does not count it.
 
 ## Writes, deletes, and moves
 
@@ -290,8 +318,8 @@ A start has two stages that grow with the store, and each is timed:
 - **NATS opens the store.** The embedded server recovers every stream before it
   accepts connections. An unclean stop makes this longer, since NATS rebuilds
   its index.
-- **SIOT loads current values.** The store reads the newest message of every
-  subject into its caches before it serves requests.
+- **SIOT loads current values.** The store reads every
+  [state stream](#state-streams) into its caches before it serves requests.
 
 Both are logged, and recorded in seconds on the root node as `storeStartNats`
 and `storeStartLoad`, shown as **Store start** on the instance. The points sync

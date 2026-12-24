@@ -123,6 +123,9 @@ type Server struct {
 	chNatsClientClosed chan struct{}
 	chStop             chan struct{}
 	chWaitStart        chan struct{}
+	// chStoreLoaded is closed once the store has loaded its current
+	// values, which takes longer as the store grows
+	chStoreLoaded chan struct{}
 }
 
 // checkPortsAvailable returns an error naming the first listener port that is
@@ -319,6 +322,7 @@ func NewServer(o Options) (*Server, *nats.Conn, error) {
 		chNatsClientClosed: chNatsClientClosed,
 		chStop:             make(chan struct{}),
 		chWaitStart:        make(chan struct{}),
+		chStoreLoaded:      make(chan struct{}),
 		clients:            client.NewRunGroup("Server clients"),
 	}, nc, err
 }
@@ -404,6 +408,7 @@ func (s *Server) Run() error {
 	if err != nil {
 		log.Fatal("Error creating store: ", err)
 	}
+	close(s.chStoreLoaded)
 
 	siotWaitCtx, siotWaitCancel := context.WithTimeout(context.Background(), time.Second*10)
 
@@ -809,6 +814,19 @@ done:
 // Stop server
 func (s *Server) Stop(_ error) {
 	close(s.chStop)
+}
+
+// WaitLoad waits for the store to load its current values. The time that
+// takes depends on the size of the store, and on the first start after an
+// upgrade that changes how the store is laid out it can be minutes, so a
+// caller that limits how long start-up may take starts counting after this.
+func (s *Server) WaitLoad(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return errors.New("store load canceled")
+	case <-s.chStoreLoaded:
+		return nil
+	}
 }
 
 // WaitStart waits for server to start. Clients should wait for this

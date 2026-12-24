@@ -20,6 +20,18 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **Current values are kept in their own streams, and start-up loads them from
+  there.** Each stream of history now has a state stream holding the newest
+  message of each subject, so a start no longer reads the history. The first
+  start after upgrading copies the current values across once, which takes about
+  as long as a start did before. Each point is now written to disk twice. See
+  [state streams](docs/ref/store.md#state-streams).
+- **Sync stores the current values it sends ahead of a backlog.** They are read
+  from the state stream and sent before the history, so a value whose history
+  has aged out still reaches the other side. Upgrade both sides: an instance
+  syncing with an older version catches up from the history alone.
+- **A large store no longer stops siot at start-up.** The start-up deadline now
+  begins once the store has loaded.
 - **The `natsServer` metrics report the store's size on disk in place of its
   limit.** `metricNatsServerStoreDisk` replaces `metricNatsServerStoreMax`, and
   `metricNatsServerStoreBytes` is the size before compression.

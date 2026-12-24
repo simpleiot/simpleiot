@@ -1579,11 +1579,12 @@ func TestDbJetStreamDeliveryFanOut(t *testing.T) {
 	}
 }
 
-// TestDbJetStreamReplicaStartsAtTips checks that a replica consumer starts
-// at the last message of each subject instead of replaying the stream. The
-// caches only hold tips, and a replay of a large replica took minutes of CPU
-// at every start. Points written after the consumer starts still arrive.
-func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
+// TestDbJetStreamReplicaStartsAfterState checks that a replica's current
+// values are read from its state stream, and that its consumer starts after
+// the history they cover instead of replaying the stream. The caches only
+// hold tips, and a replay of a large replica took minutes of CPU at every
+// start. Points written after the consumer starts still arrive.
+func TestDbJetStreamReplicaStartsAfterState(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()
 
@@ -1637,18 +1638,34 @@ func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
 		for ci := range lister.Info() {
 			info = ci
 		}
-		if info != nil && info.NumPending == 0 && info.Delivered.Consumer > 0 {
+		if info != nil {
 			break
 		}
 		if time.Since(start) > 10*time.Second {
-			t.Fatalf("replica consumer did not catch up: %+v", info)
+			t.Fatal("replica consumer did not start")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if info.Delivered.Consumer != 3 {
-		t.Errorf("replica consumer delivered %v messages, expected the 3 subject tips",
+	// the edge, the history, and the description
+	if want := uint64(history + 3); info.Config.OptStartSeq != want {
+		t.Errorf("replica consumer starts at %v, expected %v, after the history",
+			info.Config.OptStartSeq, want)
+	}
+	if info.Delivered.Consumer != 0 {
+		t.Errorf("replica consumer delivered %v messages of history, expected none",
 			info.Delivered.Consumer)
+	}
+
+	// the current values came from the state stream
+	db.pointMu.Lock()
+	got := map[string]float64{}
+	for _, p := range db.pointCache[nodeID] {
+		got[p.Type] = p.Val()
+	}
+	db.pointMu.Unlock()
+	if got[data.PointTypeValue] != history-1 || got[data.PointTypeDescription] != 1 {
+		t.Errorf("current values are %v, expected the newest of each subject", got)
 	}
 
 	// a point written after the consumer started is merged
@@ -1674,12 +1691,11 @@ func TestDbJetStreamReplicaStartsAtTips(t *testing.T) {
 	}
 }
 
-// TestDbJetStreamSnapshot checks the snapshot messages a sync pump sends
-// ahead of its history. A snapshot updates the cache and is broadcast; the
-// older history that follows, and the history copy of the snapshot itself,
-// change nothing and are not broadcast; and a snapshot claiming this
-// instance as its origin is dropped.
-func TestDbJetStreamSnapshot(t *testing.T) {
+// TestDbJetStreamCurrentValueAhead checks the current values a sync pump
+// stores ahead of its history. The current value updates the cache and is
+// broadcast; the older history that follows, and the history copy of the
+// value itself, change nothing and are not broadcast.
+func TestDbJetStreamCurrentValueAhead(t *testing.T) {
 	db, cleanup := newTestJsDb(t)
 	defer cleanup()
 
@@ -1704,12 +1720,6 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 
 	rm := db.runReplicaManager()
 	defer rm.Stop()
-
-	snapSub, err := db.nc.Subscribe(client.SnapshotPrefix+".>", db.handleSnapshot)
-	if err != nil {
-		t.Fatal("Error subscribing to snapshots:", err)
-	}
-	defer func() { _ = snapSub.Unsubscribe() }()
 
 	// count what reaches local clients for the node
 	var bmu sync.Mutex
@@ -1766,13 +1776,13 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 	storage := nodePointSubject(downID, downID, nodeID, data.PointTypeValue, "")
 	base := time.Now().Add(-time.Hour)
 
-	// the snapshot carries the newest value
-	if err := db.nc.Publish(client.SubjectSnapshot(storage), point(48, base.Add(48*time.Second))); err != nil {
-		t.Fatal("Error publishing snapshot:", err)
+	// the newest value arrives first
+	if _, err := db.js.Publish(ctx, storage, point(48, base.Add(48*time.Second))); err != nil {
+		t.Fatal("Error publishing current value:", err)
 	}
-	waitFor("snapshot merge", func() bool { return value() == 48 })
+	waitFor("current value merge", func() bool { return value() == 48 })
 
-	// the history follows: an older point, then the snapshot point itself
+	// the history follows: an older point, then the same point again
 	if _, err := db.js.Publish(ctx, storage, point(41, base.Add(41*time.Second))); err != nil {
 		t.Fatal("Error publishing history:", err)
 	}
@@ -1788,25 +1798,16 @@ func TestDbJetStreamSnapshot(t *testing.T) {
 		return delivered >= ack.Sequence
 	})
 
-	// a snapshot claiming this instance as its origin is dropped
-	self := db.meta.RootID
-	own := nodePointSubject(downID, self, nodeID, data.PointTypeValue, "")
-	if err := db.nc.Publish(client.SubjectSnapshot(own), point(99, time.Now())); err != nil {
-		t.Fatal("Error publishing snapshot:", err)
-	}
-	if err := db.nc.Flush(); err != nil {
-		t.Fatal("Error flushing:", err)
-	}
 	time.Sleep(200 * time.Millisecond)
 
 	if v := value(); v != 48 {
-		t.Errorf("value is %v, expected the snapshot's 48", v)
+		t.Errorf("value is %v, expected the current value 48", v)
 	}
 
 	bmu.Lock()
 	defer bmu.Unlock()
 	if len(broadcast) != 1 || broadcast[0] != 48 {
-		t.Errorf("broadcast %v, expected only the snapshot [48]", broadcast)
+		t.Errorf("broadcast %v, expected only the current value [48]", broadcast)
 	}
 }
 
