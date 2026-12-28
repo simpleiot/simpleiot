@@ -357,7 +357,7 @@ siot_goreleaser_build() {
 # Releasing is two steps:
 #
 #   1. move the CHANGELOG.md "[Unreleased]" entries under a
-#      "## [X.Y.Z] - <date>" heading and commit it to master. The UI build in
+#      "## [X.Y.Z] - <date>" heading and commit it to main. The UI build in
 #      ui/build is committed with each UI change, so it is already current
 #   2. siot_tag, which rebuilds the UI and refuses to tag if the committed
 #      ui/build is out of date
@@ -395,17 +395,17 @@ _siot_release_version() {
 	printf '%s\n' "$VERSION"
 }
 
-# Everything siot_tag does while sitting on master. Split out so the caller
+# Everything siot_tag does while sitting on main. Split out so the caller
 # restores the original branch on every exit path, success or not.
-_siot_tag_on_master() {
-	git merge --ff-only origin/master || return 1
+_siot_tag_on_main() {
+	git merge --ff-only origin/main || return 1
 
 	# The release binaries embed the committed ui/build, so it has to match
 	# the UI source. The build is reproducible: a clean tree after rebuilding
 	# proves the committed assets are current.
 	siot_build_ui || return 1
 	if [ -n "$(git status --porcelain ui/build)" ]; then
-		echo "ui/build is out of date; run siot_build_ui and commit it to master first" >&2
+		echo "ui/build is out of date; run siot_build_ui and commit it to main first" >&2
 		git checkout -- ui/build && git clean -fdq ui/build
 		return 1
 	fi
@@ -431,7 +431,7 @@ _siot_tag_on_master() {
 	echo "next: siot_deploy_docs, siot_refresh_godocs $TAG"
 }
 
-# Tag the version named at the top of CHANGELOG.md on master and push the tag.
+# Tag the version named at the top of CHANGELOG.md on main and push the tag.
 siot_tag() {
 	if ! (git diff --quiet && git diff --cached --quiet); then
 		echo "siot_tag: uncommitted changes; commit or stash them first" >&2
@@ -446,11 +446,11 @@ siot_tag() {
 
 	# Not --tags: a stale local tag that disagrees with origin makes git exit
 	# nonzero even though the fetch did its job. Nothing here reads local tag
-	# refs for the origin-side check, so only origin/master needs updating.
+	# refs for the origin-side check, so only origin/main needs updating.
 	git fetch origin || return 1
-	git checkout master || return 1
+	git checkout main || return 1
 
-	_siot_tag_on_master
+	_siot_tag_on_main
 	RC=$?
 
 	git checkout "$BRANCH" || return 1

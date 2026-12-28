@@ -16,7 +16,7 @@ build-dir = "../siot-docs"
 
 [output.html]
 git-repository-url = "https://github.com/simpleiot/simpleiot"
-edit-url-template = "https://github.com/simpleiot/simpleiot/edit/master/{path}"
+edit-url-template = "https://github.com/simpleiot/simpleiot/edit/main/{path}"
 # docs/theme (inside the docs/ mount used by the Docker build) overrides the
 # favicon; missing theme files fall back to the built-in themes.
 theme = "docs/theme"
