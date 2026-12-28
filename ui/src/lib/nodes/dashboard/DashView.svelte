@@ -10,7 +10,7 @@
 	import { goto } from "$app/navigation"
 	import { resolve } from "$app/paths"
 	import { page } from "$app/state"
-	import { auth } from "#lib/auth.svelte.ts"
+	import { auth, sessionEnded } from "#lib/auth.svelte.ts"
 	import Header from "#lib/components/Header.svelte"
 	import IconButton from "#lib/components/IconButton.svelte"
 	import NodeHost from "#lib/components/NodeHost.svelte"
@@ -58,7 +58,7 @@
 		const user = auth.user
 		if (user) {
 			store.start(user.token, () => {
-				auth.signOut()
+				auth.signOut(sessionEnded)
 			})
 		}
 	})

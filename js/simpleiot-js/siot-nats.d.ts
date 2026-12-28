@@ -70,6 +70,7 @@ export declare class SiotConnection {
 	status(): AsyncIterable<Status>
 	closed(): Promise<void | Error>
 	close(): Promise<void>
+	flush(): Promise<void>
 	request(subject: string, payload?: Uint8Array, timeout?: number): Promise<Msg>
 	me(): Promise<Me>
 	getNodes(anchor: string, parent: string, id: string, opts?: GetNodesOptions): Promise<Node[]>

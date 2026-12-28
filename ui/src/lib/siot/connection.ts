@@ -49,6 +49,12 @@ export interface Env {
 
 export const retryDelay = 5000
 
+// resumePingTimeout is how long a connection has to answer a ping when the
+// tab is shown again. A phone freezes a page in the background and may
+// drop its socket without closing it, so the connection can be dead
+// without knowing it; no answer in time means connect afresh.
+export const resumePingTimeout = 3000
+
 // mergeNewest keeps the newest point per type and key, so a batch never
 // carries two values for one point, and a point that arrives late does not
 // replace a newer one.
@@ -206,10 +212,12 @@ export class Connection {
 		this.env.clearTimeout(this.#retry)
 		this.#retry = null
 		if (this.#conn) {
+			// closing a dead socket can wait a long time, and nothing
+			// depends on it, so do not wait for it
 			const old = this.#conn
 			this.#conn = null
 			this.#subs = new Map()
-			await old.close()
+			old.close().catch(() => undefined)
 		}
 
 		let c: SiotConnection
@@ -333,9 +341,41 @@ export class Connection {
 				sub.unsubscribe()
 			}
 		} else {
-			this.#announce(c).catch((err: unknown) => {
-				this.env.warn("siot: visible", err)
-			})
+			void this.#resume(c)
 		}
+	}
+
+	async #resume(c: SiotConnection) {
+		const alive = await this.#ping(c)
+		if (this.#conn !== c || this.env.hidden()) {
+			return
+		}
+		if (!alive) {
+			this.events.disconnected("no answer after resume")
+			await this.#connect()
+			return
+		}
+		this.#announce(c).catch((err: unknown) => {
+			this.env.warn("siot: visible", err)
+		})
+	}
+
+	// ping reports whether the server answers within resumePingTimeout.
+	#ping(c: SiotConnection): Promise<boolean> {
+		return new Promise((resolve) => {
+			const t = this.env.setTimeout(() => {
+				resolve(false)
+			}, resumePingTimeout)
+			c.flush().then(
+				() => {
+					this.env.clearTimeout(t)
+					resolve(true)
+				},
+				() => {
+					this.env.clearTimeout(t)
+					resolve(false)
+				}
+			)
+		})
 	}
 }

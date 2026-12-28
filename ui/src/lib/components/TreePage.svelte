@@ -6,7 +6,7 @@
 	import { untrack } from "svelte"
 	import { beforeNavigate, goto } from "$app/navigation"
 	import { resolve } from "$app/paths"
-	import { auth } from "#lib/auth.svelte.ts"
+	import { auth, sessionEnded } from "#lib/auth.svelte.ts"
 	import { store } from "#lib/siot/store.ts"
 	import { confirmDiscard } from "#lib/unsaved.ts"
 	import Header from "./Header.svelte"
@@ -21,7 +21,7 @@
 		const user = auth.user
 		if (user) {
 			store.start(user.token, () => {
-				auth.signOut()
+				auth.signOut(sessionEnded)
 			})
 		}
 	})

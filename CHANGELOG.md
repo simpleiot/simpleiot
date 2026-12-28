@@ -11,6 +11,13 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web UI no longer shows stale "Signed Out" or "TIMEOUT" banners.** When a
+  sign-in expires, the sign-in page now explains why, and the message no longer
+  follows you into the new session. Opening the UI again on a phone reconnects
+  within a few seconds instead of showing a timeout error.
+
 ## [0.38.1] - 2026-12-28
 
 ### Changed

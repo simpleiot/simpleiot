@@ -4,7 +4,7 @@
 	import { untrack } from "svelte"
 	import { goto } from "$app/navigation"
 	import { resolve } from "$app/paths"
-	import { auth } from "#lib/auth.svelte.ts"
+	import { auth, sessionEnded } from "#lib/auth.svelte.ts"
 	import { getText } from "#lib/siot/point.ts"
 	import { PointType } from "#lib/siot/schema.ts"
 	import { store } from "#lib/siot/store.ts"
@@ -15,7 +15,7 @@
 		const user = auth.user
 		if (user) {
 			store.start(user.token, () => {
-				auth.signOut()
+				auth.signOut(sessionEnded)
 			})
 		}
 	})
