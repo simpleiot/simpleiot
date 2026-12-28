@@ -4,7 +4,7 @@
 	import X from "@lucide/svelte/icons/x"
 	import { untrack } from "svelte"
 	import { resolve } from "$app/paths"
-	import { auth } from "#lib/auth.svelte.ts"
+	import { auth, sessionEnded } from "#lib/auth.svelte.ts"
 	import Header from "#lib/components/Header.svelte"
 	import IconButton from "#lib/components/IconButton.svelte"
 	import type { NodeMatch } from "#lib/siot/search.ts"
@@ -18,7 +18,7 @@
 		const user = auth.user
 		if (user) {
 			store.start(user.token, () => {
-				auth.signOut()
+				auth.signOut(sessionEnded)
 			})
 		}
 	})

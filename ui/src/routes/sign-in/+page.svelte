@@ -40,6 +40,8 @@
 		<img src={asset("siot-logo.svg")} alt="Simple IoT" height="40" />
 		{#if error}
 			<div class="error" role="alert">{error}</div>
+		{:else if auth.notice}
+			<div class="notice" role="status">{auth.notice}</div>
 		{/if}
 		<h2>Sign in</h2>
 		<label>
@@ -100,6 +102,14 @@
 
 	button {
 		align-self: flex-end;
+	}
+
+	.notice {
+		padding: 8px 16px;
+		font-size: 14px;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		text-align: center;
 	}
 
 	.error {

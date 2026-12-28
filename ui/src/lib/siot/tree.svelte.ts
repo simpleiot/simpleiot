@@ -106,6 +106,9 @@ export class TreeStore {
 	// serverVersion is the server's version when the page first
 	// connected; it is kept across sign-outs, since the page is the same
 	#serverVersion = ""
+	// session counts connects, so an error from a request made before the
+	// latest connect is known to be stale
+	#session = 0
 	// resolved holds nodes fetched by ID for display off the tree; it is
 	// dropped on each connect, since those nodes are not watched
 	#resolved = new Map<string, Node>()
@@ -153,7 +156,6 @@ export class TreeStore {
 					this.connected = false
 				},
 				authFailed: () => {
-					this.popError("Signed Out")
 					this.#onAuthFailed()
 				},
 				points: (items) => {
@@ -189,6 +191,8 @@ export class TreeStore {
 		const c = this.#conn
 		this.#conn = null
 		this.#token = ""
+		this.error = null
+		this.notice = null
 		this.connected = false
 		this.ready = false
 		this.forest = []
@@ -233,6 +237,17 @@ export class TreeStore {
 		this.error = null
 	}
 
+	// requestFailed reports a failed request, unless it was made before
+	// the latest connect: the reconnect fetches afresh, so that failure no
+	// longer matters.
+	#requestFailed(session: number, err: unknown) {
+		if (session === this.#session) {
+			this.popError(errorText(err))
+		} else {
+			this.env.warn("siot: request from an earlier connection", err)
+		}
+	}
+
 	// ---- the tree
 
 	// setForest finishes a changed forest and keeps the subscriptions in
@@ -266,6 +281,9 @@ export class TreeStore {
 
 	#connected(userId: string, anchors: string[]) {
 		void this.#checkVersion()
+		this.#session++
+		// errors from before the reconnect no longer apply
+		this.error = null
 		this.userId = userId
 		this.anchors = anchors
 		this.connected = true
@@ -403,11 +421,12 @@ export class TreeStore {
 		if (!c) {
 			return
 		}
+		const session = this.#session
 		let nodes: Node[]
 		try {
 			nodes = await c.getNodes(anchor, parent, id, depth)
 		} catch (err) {
-			this.popError(errorText(err))
+			this.#requestFailed(session, err)
 			this.#setForest(tree.clearLoading(this.forest))
 			return
 		}
@@ -500,6 +519,7 @@ export class TreeStore {
 	// anchor it sits under, without putting it in the tree.
 	async fetchSubtree(id: string, depth: number): Promise<{ anchor: string; nodes: Node[] } | null> {
 		const c = this.#conn
+		const session = this.#session
 		const where = await this.#locate(id)
 		if (!c || !where) {
 			return null
@@ -507,7 +527,7 @@ export class TreeStore {
 		try {
 			return { anchor: where.anchor, nodes: await c.getNodes(where.anchor, "all", id, depth) }
 		} catch (err) {
-			this.popError(errorText(err))
+			this.#requestFailed(session, err)
 			return null
 		}
 	}

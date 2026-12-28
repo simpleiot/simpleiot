@@ -104,6 +104,12 @@ export class SiotConnection {
 		return this.nc.close()
 	}
 
+	// flush resolves when the server answers a ping, so it shows the
+	// connection is still alive.
+	flush() {
+		return this.nc.flush()
+	}
+
 	async request(subject, payload, timeout = defaultTimeout) {
 		return this.nc.request(subject, payload, { timeout })
 	}

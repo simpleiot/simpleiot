@@ -1,6 +1,13 @@
 import { describe, expect, test, vi } from "vitest"
 import type { Me, Message, SiotConnection, SiotSubscription } from "simpleiot-js"
-import { Batcher, Connection, mergeNewest, type ConnectionEvents, type Env } from "./connection.ts"
+import {
+	Batcher,
+	Connection,
+	mergeNewest,
+	resumePingTimeout,
+	type ConnectionEvents,
+	type Env,
+} from "./connection.ts"
 import { DataType, type Point } from "./point.ts"
 
 const pt = (type: string, value: number, ms: number): Point => ({
@@ -52,7 +59,7 @@ describe("Batcher", () => {
 })
 
 // fakeConn is a connection whose subscriptions yield what a test pushes.
-function fakeConn() {
+function fakeConn(flush: () => Promise<void> = () => Promise.resolve()) {
 	const subs = new Map<string, { push: (m: Message) => void; sub: SiotSubscription }>()
 	let close: (err?: Error) => void = () => undefined
 	const closed = new Promise<Error | undefined>((resolve) => {
@@ -64,6 +71,7 @@ function fakeConn() {
 	const conn = {
 		me: () => Promise.resolve(me),
 		closed: () => closed,
+		flush,
 		close: () => {
 			close()
 			return Promise.resolve()
@@ -189,6 +197,36 @@ describe("Connection", () => {
 		await tick()
 		expect(ev.calls.filter((s) => s.startsWith("connected"))).toHaveLength(2)
 		expect(f.subs.size).toBe(1)
+	})
+
+	test("connects afresh when a resumed connection does not answer", async () => {
+		const dead = fakeConn(() => new Promise<void>(() => undefined))
+		const fresh = fakeConn()
+		const conns = [dead.conn, fresh.conn]
+		const timers: { f: () => void; ms: number }[] = []
+		const e = env(dead.conn, {
+			connect: () => Promise.resolve(conns.shift() as SiotConnection),
+			setTimeout: (f, ms) => timers.push({ f, ms }),
+		})
+		const ev = events()
+		const c = new Connection(ev, e.env)
+		await c.connect("token")
+		c.watch(["up.G.a.*.*"])
+		e.setHidden(true)
+		e.setHidden(false)
+		await tick()
+		expect(conns).toHaveLength(1)
+
+		const ping = timers.find((t) => t.ms === resumePingTimeout)
+		ping?.f()
+		await tick()
+		expect(conns).toHaveLength(0)
+		expect(ev.calls).toEqual([
+			"connected u1 G",
+			"disconnected no answer after resume",
+			"connected u1 G",
+		])
+		expect(fresh.subs.size).toBe(1)
 	})
 
 	test("reports an auth failure, and retries other failures", async () => {

@@ -53,8 +53,14 @@ function save(user: User | null) {
 	}
 }
 
+// sessionEnded is the notice the sign-in page shows when the server
+// refuses the stored sign-in, such as when it has expired
+export const sessionEnded = "Your session has ended. Please sign in again."
+
 class Auth {
 	user = $state<User | null>(load())
+	// notice says why the user was signed out, for the sign-in page
+	notice = $state("")
 
 	constructor() {
 		// another tab, or the UI at "/", signing in or out
@@ -67,11 +73,13 @@ class Auth {
 
 	signIn(user: User) {
 		save(user)
+		this.notice = ""
 		this.user = user
 	}
 
-	signOut() {
+	signOut(notice = "") {
 		save(null)
+		this.notice = notice
 		this.user = null
 	}
 }
