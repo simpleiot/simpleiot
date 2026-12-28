@@ -11,6 +11,8 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.38.2] - 2026-12-28
+
 ### Fixed
 
 - **The web UI no longer shows stale "Signed Out" or "TIMEOUT" banners.** When a
