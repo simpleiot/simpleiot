@@ -28,17 +28,20 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **Readings are stored by their shape, not every one** (incompatible). Steps,
+  peaks, bends, and on/off changes are kept, and one point at least every 10
+  minutes, in the history, the database, and on an upstream. Rules and
+  dashboards still see every value, and settings are all stored. To store every
+  reading as before, set the recording policy of the root node to `all`. See
+  [Recording policy](docs/ref/store.md#recording-policy).
 - **GPS nodes store fewer fixes** (incompatible). A fix is stored each 50
   meters, at each turn, and at least once a minute, so a parked receiver no
   longer fills the history. Rules and dashboards still see every fix. Turn on
   **Store every fix** to keep them all. See
   [Which Fixes Are Stored](docs/user/gps.md#which-fixes-are-stored).
-- **System metrics nodes store the shape of each reading, not one point per
-  period** (incompatible). They keep steps, peaks, and valleys, and one point at
-  least every 4 minutes. New nodes take a reading every 5 seconds instead of
-  every 2 minutes; existing nodes keep their period. To store every reading, set
-  the node's recording policy to `all`. See
-  [System Metrics](docs/user/metrics.md#system-metrics).
+- **System metrics are read every 5 seconds on new nodes**, instead of every 2
+  minutes, so rules and dashboards act on current values. Existing nodes keep
+  their period. See [System Metrics](docs/user/metrics.md#system-metrics).
 - **Points of nodes under a serial node are no longer sent to the MCU**
   (incompatible). They also no longer affect the serial link's own settings. Use
   a [point link](docs/user/point-link.md) to send another node's points to an

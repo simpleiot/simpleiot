@@ -37,15 +37,16 @@ MCU.
 ## Limiting what is stored
 
 Points from an MCU are samples, so a
-[recording policy](../ref/store.md#recording-policy) on the serial node, or
-above it, limits how many are stored. An MCU's settings, such as a fan setpoint
-it reports back, are samples too. Set their type to `all` to store each change
-at once:
+[recording policy](../ref/store.md#recording-policy) limits how many are stored.
+By default that is the shape of each reading, and one point at least every 10
+minutes. Set a policy on the serial node, or above it, to change this. An MCU's
+settings, such as a fan setpoint it reports back, are samples too. Set their
+type to `all` to store each one, and a mode or state number to `change`:
 
 ```yaml
 recordPolicy:
-  "0": period
   fanSet: all
+  mode: change
 ```
 
 The MCU can send `recordPolicy` points itself, when it knows what suits its

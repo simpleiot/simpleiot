@@ -43,10 +43,10 @@ their beginning so the device's initial catch-up is captured.
 
 ### Limiting what is recorded
 
-The database receives the points the store keeps. To record less, such as one
-value a minute from a sensor that reports every second, set a
-[recording policy](../ref/store.md#recording-policy) on the node or on a group
-above it. Rules and dashboards still see every value.
+The database receives the points the store keeps. For readings, that is by
+default their shape and one point at least every 10 minutes. To record more or
+less, set a [recording policy](../ref/store.md#recording-policy) on the node or
+on a group above it. Rules and dashboards still see every value.
 
 ### When the database is unavailable
 

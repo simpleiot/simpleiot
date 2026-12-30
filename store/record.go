@@ -24,6 +24,9 @@ import (
 const (
 	// recordPeriodDefault is used by a policy with no recordPeriod
 	recordPeriodDefault = 60 * time.Second
+	// recordSamplePeriod is the longest gap between stored samples that no
+	// policy covers
+	recordSamplePeriod = 10 * time.Minute
 	// recordSweepPeriod is how often held samples are looked at
 	recordSweepPeriod = time.Second
 )
@@ -49,8 +52,8 @@ type recordRule struct {
 	own *record.Settings
 	// sample is set when the node says points of this type are samples
 	sample bool
-	// inherited is the policy for samples: the node's default, or that of
-	// the nearest node above it with one
+	// inherited is the policy for samples: the node's default, that of the
+	// nearest node above it with one, or else the built-in one
 	inherited *record.Settings
 }
 
@@ -253,6 +256,10 @@ func (db *DbJetStream) resolveRecordRule(id, typ string) (recordRule, error) {
 	rule.inherited = policyFor(pts, "0", typ)
 	if rule.inherited == nil {
 		rule.inherited, err = db.inheritedPolicy(id, typ)
+	}
+	if rule.inherited == nil {
+		// keep the shape of a signal unless a policy says otherwise
+		rule.inherited = &record.Settings{Mode: record.Slope, Period: recordSamplePeriod}
 	}
 
 	return rule, err

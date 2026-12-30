@@ -200,9 +200,14 @@ func TestSlopePeaks(t *testing.T) {
 func TestSlopeSampleRates(t *testing.T) {
 	signal := func(at float64) float64 { return 50 + 10*math.Sin(2*math.Pi*at/1200) }
 	for _, dt := range []float64{1, 5, 10} {
-		_, out := slopeRun(t, Settings{}, dt, 7200, signal)
+		in, out := slopeRun(t, Settings{}, dt, 7200, signal)
+		if e := maxError(in, out); e > 1 {
+			t.Errorf("every %v s: error %v", dt, e)
+		}
 		for top := 300.0; top < 7100; top += 600 {
-			if !has(out, pair{top, signal(top)}, 10, 0.05) {
+			// a sample stored just before the turn can stand for it,
+			// when the turn adds too little to it to count
+			if !has(out, pair{top, signal(top)}, 100, 1) {
 				t.Errorf("every %v s: the turn at %v is not stored", dt, top)
 			}
 		}

@@ -171,16 +171,34 @@ func (r *recordRig) current(id, typ string) float64 {
 	return p.Val()
 }
 
+// Without a policy, samples keep their shape and settings are all stored
 func TestRecordNoPolicy(t *testing.T) {
 	r := newRecordRig(t)
 	r.edge("n", r.root, "variable")
-	r.sample("n", "temp", 1)
-	r.sample("n", "temp", 2)
-	r.set("n", "temp", 3)
-	r.expect("n", "temp", 1, 2, 3)
-	if n := r.db.rec.count(); n != 0 {
-		t.Errorf("%v filters without a policy", n)
+	for range 3 {
+		r.sample("n", "temp", 1)
+		r.set("n", "setpoint", 5)
 	}
+	r.expect("n", "temp", 1)
+	r.expect("n", "setpoint", 5, 5, 5)
+	r.sample("n", "temp", 9)
+	r.expect("n", "temp", 1, 1, 9)
+
+	// one sample is stored after 10 minutes
+	r.sample("n", "temp", 9)
+	r.tick(9 * time.Minute)
+	r.expect("n", "temp", 1, 1, 9)
+	r.tick(time.Minute)
+	r.expect("n", "temp", 1, 1, 9, 9)
+
+	// the root can turn this off for the whole instance
+	r.policy(r.root, "", "all")
+	r.sample("n", "temp", 9)
+	r.sample("n", "temp", 9)
+	r.expect("n", "temp", 1, 1, 9, 9, 9, 9)
+	r.sample("n", "other", 1)
+	r.sample("n", "other", 1)
+	r.expect("n", "other", 1, 1)
 }
 
 func TestRecordInherited(t *testing.T) {
@@ -493,7 +511,7 @@ func TestRecordSlope(t *testing.T) {
 	r.policy("n", "", "slope")
 	r.sendPoint("n", data.NewPointFloat(data.PointTypeRecordMinChange, "", 3), "")
 	r.period("n", "", 240)
-	for _, v := range []float64{10, 12, 14, 16, 15, 14, 12} {
+	for _, v := range []float64{10, 12, 14, 16, 15, 12} {
 		r.now = r.now.Add(5 * time.Second)
 		r.sample("n", "temp", v)
 	}

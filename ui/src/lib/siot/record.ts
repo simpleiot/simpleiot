@@ -9,6 +9,9 @@ import { PointType } from "./schema.ts"
 // recordDefaultPeriod is the period in seconds of a policy that sets none
 const recordDefaultPeriod = 60
 
+// builtIn is the policy for samples when no node sets one
+const builtIn: RecordPolicy = { policy: "slope", period: 600, minChange: 0 }
+
 // recordPolicies are the values recordPolicy takes, with their labels
 export const recordPolicies = [
 	["all", "store all"],
@@ -23,8 +26,8 @@ export interface RecordPolicy {
 	policy: string
 	period: number
 	minChange: number
-	// from is the node that sets the policy
-	from: Node
+	// from is the node that sets the policy, and unset for the built-in one
+	from?: Node
 }
 
 function live(points: readonly Point[], type: string, key: string): Point | undefined {
@@ -93,12 +96,12 @@ export async function ancestorLevels(
 }
 
 // samplePolicy is the policy for the samples of a type, or with type "0" for
-// those of any type not named, undefined when all are stored.
+// those of any type not named.
 export function samplePolicy(
 	node: Node,
 	above: readonly (readonly Node[])[],
 	type: string
-): RecordPolicy | undefined {
+): RecordPolicy {
 	for (const level of [[node], ...above]) {
 		for (const n of level) {
 			const p = policyAt(n, type, type) ?? policyAt(n, "0", type)
@@ -107,14 +110,14 @@ export function samplePolicy(
 			}
 		}
 	}
-	return undefined
+	return builtIn
 }
 
-const same = (a: RecordPolicy | undefined, b: RecordPolicy | undefined) =>
-	a?.policy === b?.policy &&
-	a?.period === b?.period &&
-	a?.minChange === b?.minChange &&
-	a?.from.id === b?.from.id
+const same = (a: RecordPolicy, b: RecordPolicy) =>
+	a.policy === b.policy &&
+	a.period === b.period &&
+	a.minChange === b.minChange &&
+	a.from?.id === b.from?.id
 
 // recordTypes lists the point types of a node a policy can name, leaving out
 // the policy points themselves.
@@ -128,7 +131,7 @@ export function recordTypes(node: Node): string[] {
 export function policiesInEffect(
 	node: Node,
 	above: readonly (readonly Node[])[]
-): { type: string; policy: RecordPolicy | undefined }[] {
+): { type: string; policy: RecordPolicy }[] {
 	const general = samplePolicy(node, above, "0")
 	return [
 		{ type: "0", policy: general },
@@ -140,10 +143,7 @@ export function policiesInEffect(
 
 // describePolicy says what a policy stores and, unless it is set on the node
 // shown, where it comes from.
-export function describePolicy(p: RecordPolicy | undefined, id: string): string {
-	if (!p) {
-		return "every point"
-	}
+export function describePolicy(p: RecordPolicy, id: string): string {
 	const every = `one every ${String(p.period)} s`
 	const what =
 		{
@@ -155,6 +155,9 @@ export function describePolicy(p: RecordPolicy | undefined, id: string): string 
 				`, and ${every}`,
 			slope: `steps, peaks, and valleys, and ${every}`,
 		}[p.policy] ?? p.policy
+	if (!p.from) {
+		return `${what} (built-in default)`
+	}
 	return p.from.id === id ? what : `${what} (from ${description(p.from) || p.from.id})`
 }
 

@@ -229,7 +229,7 @@ func TestRecordPointLink(t *testing.T) {
 		return len(storedPoints(t, r.nc, r.root.ID, r.root.ID, id, "temp"))
 	}
 	if stored("dst") == 0 {
-		t.Error("copies should be stored without a policy")
+		t.Error("the first copy should be stored without a policy")
 	}
 
 	setPolicy(t, r.nc, "dst", "temp", "none")

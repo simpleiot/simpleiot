@@ -18,18 +18,10 @@ add values for all processes found.
 
 System metrics are read every 5 seconds by default, so rules,
 [point links](point-link.md), and the UI act on current values. The node stores
-far fewer points: a new node sets a
-[recording policy](../ref/store.md#recording-policy) that keeps the shape of
-each reading.
-
-| Points          | Stored                                                              |
-| --------------- | ------------------------------------------------------------------- |
-| Cooling State   | Every change, and one point at least every 240 seconds              |
-| Everything else | Steps, peaks, and valleys, and one point at least every 240 seconds |
-
-A policy already on the node is kept. To store every reading, set the default
-policy to **store all** in the node's **Recording** section, and the same for
-Cooling State.
+far fewer points, as the default
+[recording policy](../ref/store.md#recording-policy) keeps the shape of each
+reading and one point at least every 10 minutes. To store every reading, set the
+default policy to **store all** in the node's **Recording** section.
 
 CPU usage covers one period: each reading is the average since the one before
 it.

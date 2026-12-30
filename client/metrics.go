@@ -34,22 +34,14 @@ type Metrics struct {
 	Prefixes     []string `point:"prefix"`
 	CounterDelta bool     `point:"counterDelta" record:"config"`
 	MaxSeries    int      `point:"maxSeries" record:"config"`
-
-	// the recording policy, which a system node sets when it has none
-	RecordPolicy map[string]string  `point:"recordPolicy" record:"config"`
-	RecordPeriod map[string]float64 `point:"recordPeriod" record:"config"`
 }
 
 const (
 	// metricsPeriod is the default sample period in seconds. System metrics
-	// are sampled more often, as rules and links act on them and a
-	// recording policy limits what is stored.
+	// are sampled more often, as rules and links act on them and
+	// the store keeps only the shape of each reading.
 	metricsPeriod    = 120
 	metricsSysPeriod = 5
-	// metricsSysRecordPeriod is the longest gap in seconds between stored
-	// system readings. Victoria Metrics looks back 5 minutes for a value, so
-	// a longer gap would leave holes in a graph.
-	metricsSysRecordPeriod = 240
 )
 
 // MetricsClient is a SIOT client used to collect system or app metrics
@@ -119,43 +111,9 @@ func (m *MetricsClient) checkPeriod() {
 	}
 }
 
-// checkRecordPolicy sets the recording policy of a system node that has none:
-// the shape of every reading, and each change of a cooling state, so
-// throttling is recorded at once. A default that is already set also covers
-// the cooling states.
-func (m *MetricsClient) checkRecordPolicy() {
-	if m.config.RecordPolicy["0"] != "" {
-		return
-	}
-
-	var pts data.Points
-	policy := func(typ, value string) {
-		if m.config.RecordPolicy[typ] != "" {
-			return
-		}
-		if m.config.RecordPolicy == nil {
-			m.config.RecordPolicy = make(map[string]string)
-		}
-		m.config.RecordPolicy[typ] = value
-		pts = append(pts, data.NewPointString(data.PointTypeRecordPolicy, typ, value))
-	}
-	policy("0", data.PointValueRecordSlope)
-	policy(data.PointTypeMetricSysCoolingState, data.PointValueRecordChange)
-
-	if m.config.RecordPeriod["0"] == 0 {
-		pts = append(pts, data.NewPointFloat(data.PointTypeRecordPeriod, "0", metricsSysRecordPeriod))
-	}
-
-	if err := SendNodePoints(m.nc, m.config.ID, pts, false); err != nil {
-		log.Println("Metrics: error sending recording policy:", err)
-	}
-}
-
 // Run the main logic for this client and blocks until stopped
 func (m *MetricsClient) Run() error {
 	if m.config.Type == data.PointValueSystem {
-		// before the first readings, so it applies to them
-		m.checkRecordPolicy()
 		m.sysStart()
 	}
 
@@ -207,7 +165,6 @@ done:
 					sampleTicker.Reset(m.period())
 					switch m.config.Type {
 					case data.PointValueSystem:
-						m.checkRecordPolicy()
 						m.sysStart()
 					case data.PointValuePrometheus:
 						m.checkPromDefaults()

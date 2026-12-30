@@ -19,8 +19,8 @@ func metricsNode(t *testing.T, nc *nats.Conn, id string) client.Metrics {
 	return nodes[0]
 }
 
-// A new system node samples every 5 s and limits what is stored, and the
-// other types keep their period and set no policy.
+// A new system node samples every 5 s and marks every reading as a
+// sample, and the other types keep their period.
 func TestMetricsRecordDefaults(t *testing.T) {
 	nc, root, stop := scopeTestServer(t)
 	defer stop()
@@ -60,10 +60,7 @@ func TestMetricsRecordDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "system defaults", func() bool {
-		m := metricsNode(t, nc, "sys")
-		return m.Period == 5 && m.RecordPolicy["0"] == "slope" &&
-			m.RecordPolicy[data.PointTypeMetricSysCoolingState] == "change" &&
-			m.RecordPeriod["0"] == 240
+		return metricsNode(t, nc, "sys").Period == 5
 	})
 
 	// readings arrive after one period
@@ -81,60 +78,20 @@ func TestMetricsRecordDefaults(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 
-	config := map[string]bool{data.PointTypeType: true, data.PointTypePeriod: true,
-		data.PointTypeRecordPolicy: true, data.PointTypeRecordPeriod: true}
+	config := map[string]bool{data.PointTypeType: true, data.PointTypePeriod: true}
 	for len(unmarked) > 0 {
 		if typ := <-unmarked; !config[typ] {
 			t.Errorf("%v is not marked as a sample", typ)
 		}
 	}
-	if m := metricsNode(t, nc, "app"); len(m.RecordPolicy) != 0 {
-		t.Errorf("an app node set a policy: %v", m.RecordPolicy)
-	}
 
-	// throttling is stored at once
+	// throttling is stored at once, with the sample before each change
 	for i, v := range []float64{0, 1, 1, 0} {
 		sendSample(t, nc, "sys", data.PointTypeMetricSysCoolingState, v)
 		time.Sleep(time.Duration(i+1) * time.Millisecond)
 	}
 	s := storedPoints(t, nc, root.ID, root.ID, "sys", data.PointTypeMetricSysCoolingState+".0")
-	if fmt.Sprint(s) != "[0 1 0]" {
+	if fmt.Sprint(s) != "[0 1 1 0]" {
 		t.Errorf("cooling states stored: %v", s)
-	}
-}
-
-// A policy from a user is kept when the client starts again.
-func TestMetricsRecordUserPolicy(t *testing.T) {
-	nc, root, stop := scopeTestServer(t)
-	defer stop()
-
-	sendScopeNode(t, nc, client.Metrics{ID: "sys", Parent: root.ID, Description: "sys",
-		Type: data.PointValueSystem, Period: 1,
-		RecordPolicy: map[string]string{"0": "all"}})
-	loaded := func() bool {
-		return nodeValue(t, nc, "sys", data.PointTypeHostBootTime) != 0
-	}
-	waitFor(t, 5*time.Second, "client to start", loaded)
-	if m := metricsNode(t, nc, "sys"); len(m.RecordPolicy) != 1 || m.RecordPolicy["0"] != "all" {
-		t.Errorf("policy changed at the start: %v", m.RecordPolicy)
-	}
-
-	setPolicy(t, nc, "sys", "", "period")
-	for _, v := range []float64{1, 0} {
-		p := data.NewPointFloat(data.PointTypeDisabled, "", v)
-		p.Origin = "test"
-		if err := client.SendNodePoint(nc, "sys", p, true); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	typ := data.NewPointString(data.PointTypeType, "", data.PointValueSystem)
-	typ.Origin = "test"
-	if err := client.SendNodePoint(nc, "sys", typ, true); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if m := metricsNode(t, nc, "sys"); m.RecordPolicy["0"] != "period" {
-		t.Errorf("policy after a restart: %v", m.RecordPolicy)
 	}
 }

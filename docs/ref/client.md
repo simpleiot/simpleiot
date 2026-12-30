@@ -95,7 +95,7 @@ release resources in case they are restarted.
 
 ## Samples and settings
 
-A [recording policy](store.md#recording-policy) can limit how many readings are
+A [recording policy](store.md#recording-policy) limits how many readings are
 stored, and must not delay a setting. Only the sender knows which a point is, so
 a client publishes to its own nodes with `SendSamples`, passing its config
 struct:

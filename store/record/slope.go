@@ -8,8 +8,9 @@ import (
 )
 
 // The slope filter keeps the shape of a signal: the samples on each side of a
-// step, the top of each peak, and the bottom of each valley. What counts as
-// one is measured against the noise in the signal, which the filter learns.
+// step, the top of each peak, the bottom of each valley, and enough of a bend
+// that lines drawn between stored samples follow it. What counts as one is
+// measured against the noise in the signal, which the filter learns.
 // The idea comes from the SampleCompressor of PointWatch.
 
 const (
@@ -27,6 +28,11 @@ const (
 	// slopeMaxWeight is the most one sample adds to what is learned, so
 	// that a spike is not already the average when the signal returns
 	slopeMaxWeight = 0.1
+	// slopePart is the smallest change that counts, as a part of the
+	// signal's recent range, when that is more than the noise level
+	slopePart = 0.03
+	// slopeRange is the time over which the range is forgotten
+	slopeRange = time.Hour
 	// slopeSettle is how many samples count equally when learning starts
 	slopeSettle = 10
 )
@@ -55,6 +61,11 @@ type slopeState struct {
 	// stored is the last sample stored, and hi and lo are the highest and
 	// lowest since then
 	stored, hi, lo sample
+	// minSlope and maxSlope bound the lines from the stored sample that
+	// pass close enough to every sample since
+	minSlope, maxSlope float64
+	// top and bottom are the recent range of the signal
+	top, bottom float64
 	// slope is the average of the slope without its sign, per second
 	slope float64
 	// noise is the mean square of the second difference, which a steady
@@ -68,20 +79,46 @@ type slopeState struct {
 }
 
 func newSlopeState(s sample) *slopeState {
-	return &slopeState{prev: s, stored: s, hi: s, lo: s, count: 1}
+	st := &slopeState{prev: s, count: 1, top: s.v, bottom: s.v}
+	st.restart(s)
+	return st
 }
 
 // restart notes that s was stored
 func (st *slopeState) restart(s sample) {
 	st.stored, st.hi, st.lo = s, s, s
+	st.minSlope, st.maxSlope = math.Inf(-1), math.Inf(1)
+}
+
+// isOnOff reports whether a value can be that of an on and off signal
+func isOnOff(v float64) bool { return v == 0 || v == 1 }
+
+// bent reports whether a line from the stored sample to s would pass too far
+// from a sample in between, and otherwise narrows the lines that later samples
+// may use to those that pass s within tol.
+func (st *slopeState) bent(s sample, tol float64) bool {
+	dt := time.Duration(s.at - st.stored.at).Seconds()
+	slope := (s.v - st.stored.v) / dt
+	if slope < st.minSlope || slope > st.maxSlope {
+		return true
+	}
+	st.minSlope = max(st.minSlope, slope-tol/dt)
+	st.maxSlope = min(st.maxSlope, slope+tol/dt)
+	return false
 }
 
 // add takes the next sample and returns the earlier samples to store, oldest
 // first, and whether to store s itself.
 func (st *slopeState) add(s sample, minChange float64) (earlier []sample, store bool) {
+	dt := time.Duration(s.at - st.prev.at)
+	forget := 1 - math.Exp(-dt.Seconds()/slopeRange.Seconds())
+	st.top = max(s.v, st.top-forget*(st.top-s.v))
+	st.bottom = min(s.v, st.bottom+forget*(s.v-st.bottom))
+
+	// level is the smallest change that is part of the shape
 	level := minChange
 	if level <= 0 {
-		level = slopeNoise * math.Sqrt(st.noise)
+		level = max(slopeNoise*math.Sqrt(st.noise), slopePart*(st.top-st.bottom))
 	}
 	// a change of exactly minChange counts, as it does for Change, and a
 	// signal without noise has no change of 0
@@ -105,7 +142,6 @@ func (st *slopeState) add(s sample, minChange float64) (earlier []sample, store 
 	}
 
 	change := s.v - st.prev.v
-	dt := time.Duration(s.at - st.prev.at)
 	slope := change / dt.Seconds()
 	stepSlope := 0.0
 	if exceeds(change) {
@@ -115,10 +151,30 @@ func (st *slopeState) add(s sample, minChange float64) (earlier []sample, store 
 		climbing := st.stepSlope != 0 && ratio > 0 && ratio <= 2
 		if !climbing && math.Abs(slope) > slopeStep*st.slope {
 			store = true
-			if st.prev.at > st.stored.at &&
-				(len(earlier) == 0 || earlier[len(earlier)-1].at < st.prev.at) {
-				earlier = append(earlier, st.prev)
+			earlier = st.withPrev(earlier)
+		}
+	}
+
+	// each change of an on and off signal is an event, and never noise
+	if minChange <= 0 && change != 0 && isOnOff(s.v) && isOnOff(st.prev.v) {
+		store = true
+		earlier = st.withPrev(earlier)
+	}
+
+	if !store && st.bent(s, level) {
+		store = true
+		// a turn that is still too small to be a peak is where it bent
+		for _, ext := range []sample{first, second} {
+			if ext.at > st.stored.at && exceeds(ext.v-st.stored.v) &&
+				(ext.v > s.v) == (ext.v > st.stored.v) && ext.v != s.v {
+				earlier = append(earlier, ext)
 			}
+		}
+		// the previous sample is needed as well when the signal bent
+		// right after it
+		since := float64(st.prev.at-st.stored.at) / float64(s.at-st.stored.at)
+		if math.Abs(st.stored.v+since*(s.v-st.stored.v)-st.prev.v) > 2*level {
+			earlier = st.withPrev(earlier)
 		}
 	}
 
@@ -139,6 +195,16 @@ func (st *slopeState) add(s sample, minChange float64) (earlier []sample, store 
 		}
 	}
 	return earlier, store
+}
+
+// withPrev adds the previous sample to those to store, unless it is stored or
+// among them
+func (st *slopeState) withPrev(earlier []sample) []sample {
+	if st.prev.at > st.stored.at &&
+		(len(earlier) == 0 || earlier[len(earlier)-1].at < st.prev.at) {
+		return append(earlier, st.prev)
+	}
+	return earlier
 }
 
 // learn updates the average slope and the noise. Both are averages over time,

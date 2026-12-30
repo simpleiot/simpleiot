@@ -196,8 +196,12 @@ purges the old subjects; ownership follows the tree.
 
 A recording policy on a node decides which points the store keeps. Every client,
 rule, and open UI page still sees every point, and reading a node returns the
-newest value whether or not it is stored. Without a policy, every point is
-stored.
+newest value whether or not it is stored.
+
+**By default, samples are stored with `slope` and one point every 10 minutes**,
+and settings are all stored. See [Samples and settings](#samples-and-settings)
+for which is which. To store every sample, set `recordPolicy` to `all` on the
+instance's root node, or on a node or group.
 
 The [database client](../user/database.md) and [sync](sync.md) read from
 JetStream, so one policy covers the store, the database, and any upstream.
@@ -205,17 +209,17 @@ JetStream, so one policy covers the store, the database, and any upstream.
 | Point             | Meaning                                                                           |
 | ----------------- | --------------------------------------------------------------------------------- |
 | `recordPolicy`    | One of the values below                                                           |
-| `recordPeriod`    | Seconds between stored points, or the longest gap. Default 60.                    |
+| `recordPeriod`    | Seconds between stored points, or the longest gap. 60 in a policy that sets none. |
 | `recordMinChange` | Smallest change to store, in the units of the point. Unset lets the policy decide |
 
-| `recordPolicy` | Stores                                                      |
-| -------------- | ----------------------------------------------------------- |
-| `all`          | Every point                                                 |
-| `none`         | Nothing                                                     |
-| `period`       | One point per `recordPeriod`                                |
-| `change`       | A change of `recordMinChange`, and one per `recordPeriod`   |
-| `slope`        | Steps, peaks, and valleys, and one per `recordPeriod`       |
-| `sample`       | The node's default or an inherited policy, else every point |
+| `recordPolicy` | Stores                                                         |
+| -------------- | -------------------------------------------------------------- |
+| `all`          | Every point                                                    |
+| `none`         | Nothing                                                        |
+| `period`       | One point per `recordPeriod`                                   |
+| `change`       | A change of `recordMinChange`, and one per `recordPeriod`      |
+| `slope`        | Steps, turns, and bends, and one per `recordPeriod`            |
+| `sample`       | The node's default or an inherited policy, or the built-in one |
 
 The key of each point is the point type it applies to. Key `0` is the default
 for every sample on the node:
@@ -255,30 +259,35 @@ A policy covers the nodes below it. The nearest node with a policy for the
 point's type, or a default, decides, and its own period and smallest change
 apply. The search follows the edges that say where a node lives, so mirroring a
 node does not change what is stored, and it ends at the instance's root node.
-When two parents at the same distance both have a policy, the one with the
-lowest ID applies and the store logs the conflict.
+With no policy found, the built-in one applies. When two parents at the same
+distance both have a policy, the one with the lowest ID applies and the store
+logs the conflict.
 
 These points are always stored: points of a node another instance owns, deleted
 points, and the policy points themselves.
 
 ### Storing the shape of a signal
 
-`slope` suits a reading that is sampled often and mostly steady, such as a
-temperature. It stores few points and keeps:
+`slope` stores the points needed to draw a signal, and few others:
 
 - **Steps.** When a value changes much faster than it has lately, the samples on
   both sides are stored.
 - **Peaks and valleys.** When a signal turns back, its highest or lowest sample
   is stored with its own timestamp.
+- **Bends.** When a line from the last stored point no longer follows the
+  signal, a sample is stored.
+- **Each change of an on and off value** (0 and 1).
 - **One sample per `recordPeriod`**, so a graph has no long gaps.
 
-A change counts when it stands out from the noise in the signal, which the
-filter learns over about 5 minutes. Set `recordMinChange` to choose the size
-yourself. A reading that levels off gradually is stored at the end of the
-period, so a line drawn between stored points can cut that corner.
+A change counts when it is more than the noise in the signal, which the filter
+learns over about 5 minutes, and more than 3% of the signal's range over about
+the last hour. Set `recordMinChange` to choose the size yourself; on and off
+values then follow it too.
 
-Points stored this way are unevenly spaced. Text points are stored when they
-change.
+- Points stored this way are unevenly spaced.
+- Text points are stored when they change.
+- For a number that stands for a state, such as a mode from 0 to 5, use
+  `change`. A state that changes often can look like noise to `slope`.
 
 ### Skipped samples
 

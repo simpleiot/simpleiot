@@ -54,14 +54,21 @@ describe("samplePolicy", () => {
 		const n = node("n", "g", [policy("temp", "sample")])
 		const g = node("g", "r", [policy("0", "period"), policy("temp", "none"), period("0", 10)])
 		const r = node("r", "root", [policy("volts", "change")])
-		expect(samplePolicy(n, [[g], [r]], "temp")?.policy).toBe("none")
+		expect(samplePolicy(n, [[g], [r]], "temp").policy).toBe("none")
 		expect(samplePolicy(n, [[g], [r]], "volts")).toMatchObject({ policy: "period", period: 10 })
-		expect(samplePolicy(n, [], "temp")).toBeUndefined()
+	})
+
+	it("falls back to the built-in policy", () => {
+		const n = node("n", "g", [policy("temp", "sample")])
+		expect(samplePolicy(n, [], "temp")).toEqual({ policy: "slope", period: 600, minChange: 0 })
+		expect(describePolicy(samplePolicy(n, [], "temp"), "n")).toBe(
+			"steps, peaks, and valleys, and one every 600 s (built-in default)"
+		)
 	})
 
 	it("defaults the period and ignores unknown values", () => {
-		expect(samplePolicy(node("n", "r", [policy("0", "change")]), [], "0")?.period).toBe(60)
-		expect(samplePolicy(node("n", "r", [policy("0", "bogus")]), [], "0")).toBeUndefined()
+		expect(samplePolicy(node("n", "r", [policy("0", "change")]), [], "0").period).toBe(60)
+		expect(samplePolicy(node("n", "r", [policy("0", "bogus")]), [], "0").from).toBeUndefined()
 	})
 })
 
@@ -77,6 +84,5 @@ it("policiesInEffect lists the default, and the types that differ", () => {
 		["0", "one every 60 s (from Pumps)"],
 		["temp", "nothing (from Pumps)"],
 	])
-	expect(describePolicy(undefined, "n")).toBe("every point")
 	expect(ownPolicyTypes(g)).toEqual(["temp"])
 })

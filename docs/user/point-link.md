@@ -45,9 +45,8 @@ number, nothing is written and the link shows the reason.
 | Logic      | `&&`, `\|\|`, and `!`, where any value but 0 is true                                                                                     |
 | Functions  | `abs` `avg` `ceil` `clamp(x, low, high)` `exp` `floor` `ln` `log10` `max` `min` `pow(x, y)` `round` `sqrt` `when(condition, then, else)` |
 
-The result is stored unless a
-[recording policy](../ref/store.md#recording-policy) on the destination, or
-above it, limits it.
+The result is stored like any reading, by the
+[recording policy](../ref/store.md#recording-policy) of the destination.
 
 ## Readings and settings
 
