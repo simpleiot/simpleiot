@@ -22,8 +22,8 @@ For more details or to discuss releases, please visit the
   node. See [Calculating a value](docs/user/point-link.md#calculating-a-value).
 - **A recording policy on a node limits which of its points are stored**, in the
   history, the database, and on an upstream, while rules and dashboards still
-  see every value. Store one value per period, only changes, the shape of a
-  signal, or nothing, for a node or everything below it. See
+  see every value. Store the average of each period, only changes, the shape of
+  a signal, or nothing, for a node or everything below it. See
   [Recording policy](docs/ref/store.md#recording-policy).
 - **A Field mode button on every node stores all of its points for 15 minutes**,
   and those of the nodes below it, so a signal can be graphed in full while

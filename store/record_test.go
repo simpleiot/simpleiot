@@ -220,11 +220,11 @@ func TestRecordInherited(t *testing.T) {
 		t.Errorf("current value %v, want 3", v)
 	}
 
-	// a held sample is stored when the period ends, without a newer one
+	// the average is stored when the period ends, without a newer sample
 	r.tick(58 * time.Second)
 	r.expect("io", "value", 0)
 	r.tick(2 * time.Second)
-	r.expect("io", "value", 0, 3)
+	r.expect("io", "value", 0, 2)
 
 	// a node declaring its type as samples follows the inherited policy
 	r.policy("var", "value", "sample")
@@ -335,6 +335,37 @@ func TestRecordPeriodSettings(t *testing.T) {
 	r.expect("n", "slow", 1)
 	r.tick(8 * time.Second)
 	r.expect("n", "slow", 1, 2)
+}
+
+// period stores averages of readings, and leaves settings and the current value
+// as they were sent
+func TestRecordPeriodAverage(t *testing.T) {
+	r := newRecordRig(t)
+	r.edge("g", r.root, data.NodeTypeGroup)
+	r.edge("n", "g", "variable")
+	r.policy("g", "", "period")
+	r.period("g", "", 60)
+	r.policy("n", "setpoint", "period")
+	r.policy("n", "ext", "sample")
+
+	for _, v := range []float64{10, 1, 2, 6} {
+		r.sample("n", "temp", v)
+		r.set("n", "setpoint", v)
+		r.set("n", "ext", v)
+	}
+	r.tick(time.Minute)
+	r.expect("n", "temp", 10, 3)
+	r.expect("n", "ext", 10, 3)
+	r.expect("n", "setpoint", 10, 6)
+	if v := r.current("n", "temp"); v != 6 {
+		t.Errorf("current value %v, want 6", v)
+	}
+
+	// a clean shutdown stores the average so far
+	r.sample("n", "temp", 4)
+	r.sample("n", "temp", 8)
+	r.db.recordSweep(r.now, true)
+	r.expect("n", "temp", 10, 3, 6)
 }
 
 func TestRecordNotOwned(t *testing.T) {
@@ -531,8 +562,8 @@ func TestRecordRestart(t *testing.T) {
 
 	// a clean shutdown stores what is held
 	r.db.recordSweep(r.now, true)
-	r.expect("n", "value", 1, 3)
-	r.waitState("n", "value", 3)
+	r.expect("n", "value", 1, 2.5)
+	r.waitState("n", "value", 2.5)
 
 	db, err := NewJetStreamDb(r.db.nc, "", JsConfig{})
 	if err != nil {
@@ -548,12 +579,12 @@ func TestRecordRestart(t *testing.T) {
 	db.pointMu.Unlock()
 
 	r.sendPoint("n", data.NewPointFloat("extra", "", 1), "none")
-	if r.current("n", "kept") != 1 || r.current("n", "value") != 3 {
+	if r.current("n", "kept") != 1 || r.current("n", "value") != 2.5 {
 		t.Error("the node lost its stored points")
 	}
 	r.sample("n", "value", 4)
 	r.sample("n", "value", 5)
-	r.expect("n", "value", 1, 3, 4)
+	r.expect("n", "value", 1, 2.5, 4)
 }
 
 func TestRecordStateStream(t *testing.T) {

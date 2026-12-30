@@ -64,7 +64,7 @@ describe("samplePolicy", () => {
 		const n = node("n", "g", [policy("temp", "sample")])
 		expect(samplePolicy(n, [], "temp")).toEqual({ policy: "slope", period: 600, minChange: 0 })
 		expect(describePolicy(samplePolicy(n, [], "temp"), "n")).toBe(
-			"shape (steps, peaks, bends), and one every 600 s (built-in default)"
+			"the shape (steps, peaks, bends), and one every 600 s (built-in default)"
 		)
 	})
 
@@ -83,7 +83,7 @@ it("policiesInEffect lists the default, and the types that differ", () => {
 	])
 	const got = policiesInEffect(n, [[g]])
 	expect(got.map((e) => [e.type, describePolicy(e.policy, "n")])).toEqual([
-		["0", "one every 60 s (from Pumps)"],
+		["0", "the average of every 60 s (from Pumps)"],
 		["temp", "nothing (from Pumps)"],
 	])
 	expect(ownPolicyTypes(g)).toEqual(["temp"])
@@ -112,4 +112,11 @@ it("customPolicies lists what the node sets itself", () => {
 		"Default: store all",
 		"temp: changes",
 	])
+})
+
+it("describePolicy says that period averages", () => {
+	const n = node("n", "g")
+	expect(describePolicy({ policy: "period", period: 60, minChange: 0, from: n }, "n")).toBe(
+		"the average of every 60 s"
+	)
 })

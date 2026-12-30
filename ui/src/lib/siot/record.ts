@@ -17,7 +17,7 @@ const builtIn: RecordPolicy = { policy: "slope", period: 600, minChange: 0 }
 export const recordPolicies = [
 	["all", "store all"],
 	["none", "store none"],
-	["period", "one per period"],
+	["period", "average per period"],
 	["change", "changes"],
 	["slope", "shape (steps, peaks, bends)"],
 	["sample", "treat as a reading"],
@@ -174,11 +174,11 @@ export function describePolicy(p: RecordPolicy, id: string): string {
 		{
 			all: "every point",
 			none: "nothing",
-			period: every,
+			period: `the average of every ${String(p.period)} s`,
 			change:
 				(p.minChange > 0 ? `changes of ${String(p.minChange)} or more` : "any change") +
 				`, and ${every}`,
-			slope: `shape (steps, peaks, bends), and ${every}`,
+			slope: `the shape (steps, peaks, bends), and ${every}`,
 		}[p.policy] ?? p.policy
 	if (!p.from) {
 		return `${what} (built-in default)`

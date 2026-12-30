@@ -23,7 +23,7 @@ const (
 	All Mode = iota
 	// None stores nothing
 	None
-	// Period stores one sample per period
+	// Period stores the average of the samples in each period
 	Period
 	// Change stores a sample that differs from the last one stored, and one
 	// per period
@@ -81,22 +81,63 @@ type Filter struct {
 	// bits of a hash of it
 	value   float64
 	numeric bool
+	// onOff is whether the samples averaged so far are all 0 or 1
+	onOff bool
+	// count and mean are of the numbers since a point was last stored, and
+	// only used by Period
+	count uint32
+	mean  float64
 	// slope is only used by Slope, and nil until it has seen a number
 	slope *slopeState
 }
 
 // Add returns the points to store now that sample p has arrived, in the order
 // to write them. When p itself is stored it is the last one; when it is not,
-// the caller holds it and stores it once Due reports true.
+// the caller holds it and stores Average of it once Due reports true.
 func (f *Filter) Add(s Settings, p data.Point, now time.Time) data.Points {
 	if s.Mode == Slope {
 		return f.addSlope(s, p, now)
 	}
+	if s.Mode == Period {
+		f.average(p)
+	}
 	if f.storedAt == 0 || f.Due(s, now) || (s.Mode == Change && f.changed(s, p)) {
+		avg := f.Average(p)
 		f.Stored(p, now)
-		return data.Points{p}
+		return data.Points{avg}
 	}
 	return nil
+}
+
+func (f *Filter) average(p data.Point) {
+	v, numeric := summary(p)
+	if !numeric || math.IsNaN(v) || math.IsInf(v, 0) {
+		f.Restart()
+		return
+	}
+	if f.count == 0 {
+		f.onOff = true
+	}
+	f.count++
+	f.mean += (v - f.mean) / float64(f.count)
+	f.onOff = f.onOff && (v == 0 || v == 1)
+}
+
+// Average returns the point to store for p, the newest sample. With Period
+// that is the average since a point was last stored, at the time of p. Text
+// and on/off values have no useful average, so they are returned as they are,
+// as is every point in the other modes.
+func (f *Filter) Average(p data.Point) data.Point {
+	if f.count < 2 || f.onOff {
+		return p
+	}
+	p.PutFloat(f.mean)
+	return p
+}
+
+// Restart leaves the samples so far out of the average
+func (f *Filter) Restart() {
+	f.count, f.mean = 0, 0
 }
 
 // Due reports whether the period has passed since a point was last stored
@@ -118,6 +159,7 @@ func (f *Filter) age(now time.Time) time.Duration {
 func (f *Filter) Stored(p data.Point, now time.Time) {
 	f.storedAt = now.UnixNano()
 	f.value, f.numeric = summary(p)
+	f.Restart()
 	if f.slope != nil {
 		st := *f.slope
 		st.restart(sample{p.Time.UnixNano(), f.value})

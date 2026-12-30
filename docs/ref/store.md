@@ -212,14 +212,19 @@ JetStream, so one policy covers the store, the database, and any upstream.
 | `recordPeriod`    | Seconds between stored points, or the longest gap. 60 in a policy that sets none. |
 | `recordMinChange` | Smallest change to store, in the units of the point. Unset lets the policy decide |
 
-| `recordPolicy` | Stores                                                         |
-| -------------- | -------------------------------------------------------------- |
-| `all`          | Every point                                                    |
-| `none`         | Nothing                                                        |
-| `period`       | One point per `recordPeriod`                                   |
-| `change`       | A change of `recordMinChange`, and one per `recordPeriod`      |
-| `slope`        | Steps, turns, and bends, and one per `recordPeriod`            |
-| `sample`       | The node's default or an inherited policy, or the built-in one |
+| `recordPolicy` | In the UI                   | Stores                                                                       |
+| -------------- | --------------------------- | ---------------------------------------------------------------------------- |
+| `all`          | store all                   | Every point                                                                  |
+| `none`         | store none                  | Nothing                                                                      |
+| `period`       | average per period          | The average of the samples in each `recordPeriod`, at the time of the newest |
+| `change`       | changes                     | A change of `recordMinChange`, and one per `recordPeriod`                    |
+| `slope`        | shape (steps, peaks, bends) | Steps, turns, and bends, and one per `recordPeriod`                          |
+| `sample`       | treat as a reading          | The node's default or an inherited policy, or the built-in one               |
+
+`period` averages readings only. For text, on and off values (0 and 1), and
+settings, it stores the newest value. For other numbers that stand for a state,
+use `change`. Live values are not averaged, but an upstream, and a node after a
+restart, show the stored average.
 
 The key of each point is the point type it applies to. Key `0` is the default
 for every sample on the node:

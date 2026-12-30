@@ -184,7 +184,7 @@ func TestRecordLivePoints(t *testing.T) {
 	}
 }
 
-// A held sample is written before the NATS server stops.
+// The average of the samples so far is written before the NATS server stops.
 func TestRecordShutdown(t *testing.T) {
 	opts := server.TestServerOptions
 	nc, root, stop, err := server.TestServerOpts(opts)
@@ -207,11 +207,11 @@ func TestRecordShutdown(t *testing.T) {
 	}
 	defer stop()
 	s := storedPoints(t, nc, root.ID, root.ID, "v", "temp")
-	if len(s) != 2 || s[1] != 3 {
-		t.Errorf("stored %v after the restart, want 1 and 3", s)
+	if len(s) != 2 || s[1] != 2.5 {
+		t.Errorf("stored %v after the restart, want 1 and 2.5", s)
 	}
-	if v := nodeValue(t, nc, "v", "temp"); v != 3 {
-		t.Errorf("value %v after the restart, want 3", v)
+	if v := nodeValue(t, nc, "v", "temp"); v != 2.5 {
+		t.Errorf("value %v after the restart, want 2.5", v)
 	}
 }
 

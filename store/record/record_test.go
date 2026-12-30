@@ -2,6 +2,7 @@ package record
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,6 +41,37 @@ func check(t *testing.T, got, want []int) {
 func TestPeriod(t *testing.T) {
 	check(t, run(Settings{Mode: Period, Period: 3 * time.Second},
 		[]float64{1, 2, 3, 4, 5, 6, 7, 8}), []int{0, 3, 6})
+}
+
+func TestPeriodAverage(t *testing.T) {
+	s := Settings{Mode: Period, Period: 3 * time.Second}
+	for _, c := range []struct {
+		name string
+		in   []float64
+		want []float64
+	}{
+		{"numbers", []float64{10, 1, 2, 6, 5, 5, 8}, []float64{10, 3, 6}},
+		{"on and off", []float64{0, 1, 1, 0, 0, 0, 1}, []float64{0, 0, 1}},
+		{"starts as on and off", []float64{0, 0, 1, 5}, []float64{0, 2}},
+		{"after a value with no average", []float64{0, 9, math.NaN(), 4}, []float64{0, 4}},
+	} {
+		var f Filter
+		var got []float64
+		for i, v := range c.in {
+			now := start.Add(time.Duration(i) * time.Second)
+			p := data.NewPointFloat("v", "", v)
+			p.Time = now
+			for _, sp := range f.Add(s, p, now) {
+				if !sp.Time.Equal(now) {
+					t.Errorf("%v: stored at %v, want %v", c.name, sp.Time, now)
+				}
+				got = append(got, sp.Val())
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%v: got %v, want %v", c.name, got, c.want)
+		}
+	}
 }
 
 func TestChange(t *testing.T) {

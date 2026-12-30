@@ -530,6 +530,10 @@ func (db *DbJetStream) recordPoint(ctx context.Context, id string, targets []str
 	entry.settings = s
 	entry.sample = header == data.PointValueRecordSample
 
+	if !entry.sample && !db.recordRule(id, p.Type).sample {
+		// a setting is stored as it was written, not averaged
+		entry.filter.Restart()
+	}
 	store := entry.filter.Add(*s, p, now)
 	entry.held = len(store) == 0
 	for _, sp := range store {
@@ -559,11 +563,13 @@ func (db *DbJetStream) publishPoint(ctx context.Context, id string, targets []st
 	return nil
 }
 
-// storeHeld writes the sample held for a point, if it still is the current
-// value. The check that refuses a point no newer than the current value does
+// storeHeld writes the sample held for a point, or the average it ends, if the
+// sample still is the current value. The check that refuses a point no newer than the current value does
 // not apply, since the held sample is that value. The caller holds the
 // node's lock.
-func (db *DbJetStream) storeHeld(ctx context.Context, id string, targets []string, pt pointID) error {
+func (db *DbJetStream) storeHeld(ctx context.Context, id string, targets []string,
+	pt pointID, f *record.Filter) error {
+
 	p, ok := db.skippedTip(id, pt)
 	if !ok {
 		return nil
@@ -573,7 +579,7 @@ func (db *DbJetStream) storeHeld(ctx context.Context, id string, targets []strin
 			return err
 		}
 	}
-	if err := db.publishPoint(ctx, id, targets, p); err != nil {
+	if err := db.publishPoint(ctx, id, targets, f.Average(p)); err != nil {
 		return err
 	}
 	db.markTipStored(id, pt, p)
@@ -586,7 +592,7 @@ func (db *DbJetStream) retire(ctx context.Context, id string, targets []string,
 	pt pointID, entry recordEntry, to *record.Settings) error {
 
 	if entry.held && (to == nil || to.Mode != record.None) {
-		if err := db.storeHeld(ctx, id, targets, pt); err != nil {
+		if err := db.storeHeld(ctx, id, targets, pt, &entry.filter); err != nil {
 			return err
 		}
 	}
@@ -704,7 +710,7 @@ func (db *DbJetStream) sweepPoint(id string, pt pointID, now time.Time, all bool
 	switch {
 	case e.held && (all || e.filter.Due(*s, now)):
 		p, held := db.skippedTip(id, pt)
-		if err := db.storeHeld(ctx, id, targets, pt); err != nil {
+		if err := db.storeHeld(ctx, id, targets, pt, &e.filter); err != nil {
 			return err
 		}
 		e.held = false
