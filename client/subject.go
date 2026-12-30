@@ -15,6 +15,14 @@ import (
 // the persistent copy (single-writer streams, see ADR-7).
 const OriginHeader = "Siot-Origin"
 
+// RecordPolicyHeader is the NATS message header a sender uses to say how a
+// point is to be stored: data.PointValueRecordSample for a reading, which
+// follows the recording policy of its node, or data.PointValueRecordAll or
+// data.PointValueRecordNone to decide for this point whatever the policy is.
+// A point without it is a setting, and is stored unless the node has a
+// policy for its type. See docs/ref/store.md.
+const RecordPolicyHeader = "Siot-Record-Policy"
+
 // HistoryStreamName is the name of the stream that keeps the history of a
 // boundary and origin pair. Stream names cannot hold dots, so an underscore
 // separates the two IDs, which never hold one.

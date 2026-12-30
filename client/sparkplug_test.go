@@ -163,6 +163,10 @@ func TestSparkplugMetricPoint(t *testing.T) {
 		{desc: "name with characters a subject cannot carry",
 			metric: spTestMetric("Node Control/Rebirth", true),
 			key:    "Node_Control/Rebirth", dataType: data.PointDataTypeInt, value: 1},
+		{desc: "date and time", metric: &sparkplug.Payload_Metric{Name: proto.String("started"),
+			Datatype: proto.Uint32(13),
+			Value:    &sparkplug.Payload_Metric_LongValue{LongValue: 1798617635123}},
+			key: "started", dataType: data.PointDataTypeTime, text: "2026-12-30T08:00:35.123Z"},
 		{desc: "no value", metric: &sparkplug.Payload_Metric{}, skip: true},
 	}
 

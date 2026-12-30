@@ -40,7 +40,7 @@ func (m *MetricsClient) natsPeriodic() {
 		return
 	}
 
-	if err := SendNodePoints(m.nc, m.config.ID, pts, false); err != nil {
+	if err := SendSamples(m.nc, m.config.ID, m.config, pts, false); err != nil {
 		log.Println("Metrics: error sending points:", err)
 	}
 

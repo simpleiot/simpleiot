@@ -192,6 +192,153 @@ undone. Moving a node (or subtree) across boundaries republishes its subject
 tips into the new boundary's stream, preserving original point timestamps, then
 purges the old subjects; ownership follows the tree.
 
+## Recording policy
+
+A recording policy on a node decides which points the store keeps. Every client,
+rule, and open UI page still sees every point, and reading a node returns the
+newest value whether or not it is stored.
+
+**By default, samples are stored with `slope` and one point every 10 minutes**,
+and settings are all stored. See [Samples and settings](#samples-and-settings)
+for which is which. To store every sample, set `recordPolicy` to `all` on the
+instance's root node, or on a node or group.
+
+The [database client](../user/database.md) and [sync](sync.md) read from
+JetStream, so one policy covers the store, the database, and any upstream.
+
+| Point             | Meaning                                                                           |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `recordPolicy`    | One of the values below                                                           |
+| `recordPeriod`    | Seconds between stored points, or the longest gap. 60 in a policy that sets none. |
+| `recordMinChange` | Smallest change to store, in the units of the point. Unset lets the policy decide |
+
+| `recordPolicy` | In the UI                   | Stores                                                                       |
+| -------------- | --------------------------- | ---------------------------------------------------------------------------- |
+| `all`          | store all                   | Every point                                                                  |
+| `none`         | store none                  | Nothing                                                                      |
+| `period`       | average per period          | The average of the samples in each `recordPeriod`, at the time of the newest |
+| `change`       | changes                     | A change of `recordMinChange`, and one per `recordPeriod`                    |
+| `slope`        | shape (steps, peaks, bends) | Steps, turns, and bends, and one per `recordPeriod`                          |
+| `sample`       | treat as samples            | The node's default or an inherited policy, or the built-in one               |
+
+`period` averages samples only. For text, on and off values (0 and 1), and
+settings, it stores the newest value. For other numbers that stand for a state,
+use `change`. Live values are not averaged, but an upstream, and a node after a
+restart, show the stored average.
+
+The key of each point is the point type it applies to. Key `0` is the default
+for every sample on the node:
+
+```yaml
+recordPolicy:
+  "0": period
+  temp: change
+recordMinChange:
+  temp: 0.5
+```
+
+`recordPolicy: period` is a short form that sets only the default.
+
+### Samples and settings
+
+A default or inherited policy applies to **samples**: the values a client
+publishes about its own nodes, points from an MCU, and copies made by a
+[function](../user/function.md). What users, rules, and files write is a
+**setting**, and is stored at once. A policy that names a point type, on the
+node itself, applies to both.
+
+The sender marks a sample with the `Siot-Record-Policy` message header. A node
+can also say that a type is a sample with `recordPolicy` set to `sample`. See
+[Samples and settings](client.md#samples-and-settings) for writing a client.
+
+| Header   | Meaning                                       |
+| -------- | --------------------------------------------- |
+| Not set  | A setting                                     |
+| `sample` | A sample                                      |
+| `none`   | Do not store this point, whatever the policy  |
+| `all`    | Store this point at once, whatever the policy |
+
+### Inheritance
+
+A policy covers the nodes below it. The nearest node with a policy for the
+point's type, or a default, decides, and its own period and smallest change
+apply. The search follows the edges that say where a node lives, so mirroring a
+node does not change what is stored, and it ends at the instance's root node.
+With no policy found, the built-in one applies. When two parents at the same
+distance both have a policy, the one with the lowest ID applies and the store
+logs the conflict.
+
+These points are always stored: points of a node another instance owns, deleted
+points, and the policy points themselves. [Field mode](#field-mode) stores
+everything for a while.
+
+### Storing the shape of a signal
+
+`slope` stores the points needed to draw a signal, and few others:
+
+- **Steps.** When a value changes much faster than it has lately, the samples on
+  both sides are stored.
+- **Peaks and valleys.** When a signal turns back, its highest or lowest sample
+  is stored with its own timestamp.
+- **Bends.** When a line from the last stored point no longer follows the
+  signal, a sample is stored.
+- **Each change of an on and off value** (0 and 1).
+- **One sample per `recordPeriod`**, so a graph has no long gaps.
+
+These are signals from the filter's tests, with the points it stores of them:
+
+![a step, a peak, a bend, and an on and off value, each drawn closely from a few stored points](images/slope-shape.svg)
+
+A change counts when it is more than the noise in the signal, which the filter
+learns over about 5 minutes, and more than 3% of the signal's range over about
+the last hour. Set `recordMinChange` to choose the size yourself; on and off
+values then follow it too.
+
+In a signal that is mostly noise, some of the larger swings are still stored. A
+smallest change above the size of the noise leaves them out:
+
+![a steady, noisy signal, stored with the built-in settings and with a smallest change](images/slope-noise.svg)
+
+- Points stored this way are unevenly spaced.
+- Text points are stored when they change.
+- For a number that stands for a state, such as a mode from 0 to 5, use
+  `change`. A state that changes often can look like noise to `slope`.
+
+### Field mode
+
+Field mode stores every point for 15 minutes, to graph a signal in full while
+debugging. Press **Field mode** below an open node. It covers the node and
+everything below it, and overrides every policy, including `none` and the fixes
+a GPS node skips.
+
+- Press the button again to stop early. The node shows the time left.
+- Clients do not publish more often, and samples skipped before are not
+  recovered.
+- Pressed on an upstream, it applies on the device that owns the node once it
+  syncs. A node above the device, such as a group on the upstream, does not turn
+  it on for the device; press it on the device's own node.
+- Every point also goes to the database and upstream, which can use a lot of
+  data on a metered link.
+
+The button sets the `fieldMode` point to 1. The 15 minutes count from the time
+of that point, and the store then sets it back to 0.
+
+### Skipped samples
+
+With `period`, `change`, and `slope`, the store holds the newest skipped sample
+and writes it when the period ends or the instance shuts down cleanly. A crash
+can lose one period of samples.
+
+- After a restart, a node shows its last stored value until a new point arrives.
+  With `none` it shows nothing.
+- An upstream sees stored points only.
+- An acknowledgment for a skipped point means it was accepted, not that it is on
+  disk.
+
+The **Recording** section of a node's editor shows the policy in effect and
+which node it comes from. A node that sets a policy of its own has a **recording
+policy** badge.
+
 ## Retention and durability
 
 History streams keep **one year** of messages by default, and NATS removes what

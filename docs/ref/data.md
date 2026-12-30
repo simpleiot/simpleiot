@@ -139,6 +139,47 @@ to encode fails every tree fetch that covers it, not only itself. See
 [Message and payload limits](store.md#message-and-payload-limits) for the
 symptoms and for how to recover a node that has already grown too large.
 
+### Binary point encoding
+
+Points travel as an array in a compact binary format, in NATS messages, node
+replies, and the [serial binary protocol](serial.md#binary-protocol):
+
+```
+count (4 bytes, uint32)
+repeated:
+  type (length prefix + string)
+  key (length prefix + string)
+  time (8 bytes, int64, nanoseconds since the Unix epoch)
+  dataType (1 byte: 0=unknown, 1=float, 2=int, 3=string, 4=JSON, 5=time)
+  data (length prefix + bytes)
+  tombstone (4 bytes, int32)
+  origin (length prefix + string)
+```
+
+All numbers are little-endian. A length prefix is a 2 byte uint16 for a field
+shorter than 65,535 bytes. A longer field has `0xffff` followed by its length as
+a 4 byte uint32.
+
+The `data` field depends on `dataType`:
+
+| `dataType` | `data`                                                          |
+| ---------- | --------------------------------------------------------------- |
+| float      | IEEE 754, 4 or 8 bytes. Simple IoT writes 8.                    |
+| int        | Signed, 1, 2, 4, or 8 bytes. Simple IoT writes the fewest bytes |
+| string     | The text, with no terminator                                    |
+| JSON       | The JSON text                                                   |
+| time       | Signed, 8 bytes, nanoseconds since the Unix epoch               |
+
+A time point holds a time as its value, such as when a condition started. The
+point's `time` field is still when that value was taken. A time is not a number:
+it is left out of averages and of a database that stores only numbers, and it
+reads as text in RFC 3339 form, such as `2026-12-30T08:00:35.123456789Z`. A node
+file and the MCU text protocol have no spelling for one yet.
+
+A message holds at most 10,000 points and 1 MB. The Go implementation is
+`Encode` and `DecodePoints` in `data/point.go`. A node reply wraps this encoding
+in a frame described in the [API reference](api.md#nats).
+
 ### Converting Nodes to other data structures
 
 Nodes and Points are convenient for storage and synchronization, but cumbersome
@@ -283,8 +324,8 @@ rather than from where the node sits: `modbus`, `modbusIo`, `oneWire`,
 `oneWireIO`, `shelly`, `shellyIo`, `gpio`, `gps`, `serialDev`, `canBus`,
 `particle`, `networkManager` and its children, `ntp`, `browser`, `update`,
 `provisioning`, `provisioningFile`, `sync`, `metrics`, `signalGenerator`,
-`mqtt`, `mqttSub`, and the `mqttDevice` and Sparkplug nodes an MQTT connection
-builds from the topics it sees.
+`function`, `mqtt`, `mqttSub`, and the `mqttDevice` and Sparkplug nodes an MQTT
+connection builds from the topics it sees.
 
 The rest take their meaning from where they sit, so several instances are
 meaningful and each one runs a client: `device`, `user`, `group`, `rule`,

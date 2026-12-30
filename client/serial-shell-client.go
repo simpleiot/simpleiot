@@ -176,7 +176,7 @@ func (sd *SerialDevClient) sendPointsToDeviceShell(pts data.Points) error {
 	}
 
 	if sd.config.Tx > 0 {
-		err := SendPoints(sd.nc, sd.natsSub,
+		err := SendSamples(sd.nc, sd.config.ID, sd.config,
 			data.Points{data.NewPointFloat(data.PointTypeTx, "", float64(sd.config.Tx))},
 			false)
 		if err != nil {

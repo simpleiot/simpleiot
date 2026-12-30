@@ -7,9 +7,21 @@
 	import Label from "./Label.svelte"
 	import { editTime, inputContext } from "./context.ts"
 
-	let { type, label, buttonLabel }: { type: string; label: string; buttonLabel: string } = $props()
+	let {
+		type,
+		label,
+		buttonLabel,
+		suggestions = [],
+	}: {
+		type: string
+		label: string
+		buttonLabel: string
+		// suggestions are offered as the browser's completions
+		suggestions?: readonly string[]
+	} = $props()
 
 	const ctx = inputContext()
+	const id = $props.id()
 
 	const entries = $derived(getTextArray(ctx.node.points, type))
 	// count includes deleted entries, so a shorter list deletes them all
@@ -63,6 +75,7 @@
 					type="text"
 					aria-label="{label} {i + 1}"
 					value={entry}
+					list={suggestions.length > 0 ? `${id}-list` : undefined}
 					oninput={(e) => {
 						update(i, e.currentTarget.value)
 					}}
@@ -77,6 +90,13 @@
 		{/each}
 		<div><Button onclick={add}>{buttonLabel}</Button></div>
 	</div>
+	{#if suggestions.length > 0}
+		<datalist id="{id}-list">
+			{#each suggestions as s (s)}
+				<option value={s}></option>
+			{/each}
+		</datalist>
+	{/if}
 </Label>
 
 <style>

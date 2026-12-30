@@ -27,9 +27,9 @@ type CanBus struct {
 	MsgsInDb            int    `point:"msgsInDb"`
 	SignalsInDb         int    `point:"signalsInDb"`
 	MsgsRecvdDb         int    `point:"msgsRecvdDb"`
-	MsgsRecvdDbReset    bool   `point:"msgsRecvdDbReset"`
+	MsgsRecvdDbReset    bool   `point:"msgsRecvdDbReset" record:"config"`
 	MsgsRecvdOther      int    `point:"msgsRecvdOther"`
-	MsgsRecvdOtherReset bool   `point:"msgsRecvdOtherReset"`
+	MsgsRecvdOtherReset bool   `point:"msgsRecvdOtherReset" record:"config"`
 	Databases           []File `child:"file"`
 }
 
@@ -42,7 +42,6 @@ type CanBusClient struct {
 	newEdgePoints chan NewPoints
 	wrSeq         byte
 	lastSendStats time.Time
-	natsSub       string
 }
 
 // NewCanBusClient returns a new CanBusClient with a NATS connection and a config
@@ -55,7 +54,6 @@ func NewCanBusClient(nc *nats.Conn, config CanBus) Client {
 		newEdgePoints: make(chan NewPoints),
 		wrSeq:         0,
 		lastSendStats: time.Time{},
-		natsSub:       SubjectNodePoints(config.ID),
 	}
 }
 
@@ -80,7 +78,7 @@ func (cb *CanBusClient) Run() error {
 			data.NewPointFloat(data.PointTypeSignalsInDb, "", float64(signals)),
 		}
 
-		err := SendPoints(cb.nc, cb.natsSub, points, false)
+		err := SendSamples(cb.nc, cb.config.ID, cb.config, points, false)
 		if err != nil {
 			log.Println(errors.Wrap(err, "CanBusClient: error CAN db stats: "))
 		}
@@ -211,7 +209,7 @@ func (cb *CanBusClient) Run() error {
 
 			// Send the points
 			if len(points) > 0 {
-				err = SendPoints(cb.nc, cb.natsSub, points, false)
+				err = SendSamples(cb.nc, cb.config.ID, cb.config, points, false)
 				if err != nil {
 					log.Println(errors.Wrap(err, "CanBusClient: error sending points received from CAN bus: "))
 				}
@@ -244,7 +242,7 @@ func (cb *CanBusClient) Run() error {
 					data.NewPointFloat(data.PointTypeMsgsRecvdDb, "", 0),
 					data.NewPointFloat(data.PointTypeMsgsRecvdDbReset, "", 0),
 				}
-				err = SendPoints(cb.nc, cb.natsSub, points, false)
+				err = SendSamples(cb.nc, cb.config.ID, cb.config, points, false)
 				if err != nil {
 					log.Println("Error resetting CAN message received count:", err)
 				}
@@ -259,7 +257,7 @@ func (cb *CanBusClient) Run() error {
 					data.NewPointFloat(data.PointTypeMsgsRecvdOther, "", 0),
 					data.NewPointFloat(data.PointTypeMsgsRecvdOtherReset, "", 0),
 				}
-				err = SendPoints(cb.nc, cb.natsSub, points, false)
+				err = SendSamples(cb.nc, cb.config.ID, cb.config, points, false)
 				if err != nil {
 					log.Println("Error resetting CAN message received count:", err)
 				}

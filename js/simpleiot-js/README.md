@@ -87,7 +87,10 @@ to.
 A point is `{ type, key, time, dataType, value, text, tombstone, origin }`, with
 `time` an ISO 8601 string. When sending, `text` makes a string point and
 otherwise a non-zero `value` makes a number point; a missing `time` is now. A
-node is `{ id, type, parent, points, edgePoints }`.
+point whose `dataType` is `DataType.Time` holds a time as its value, which is
+read and sent in `text` in RFC 3339 form, such as
+`2026-12-30T08:00:35.123456789Z`. A node is
+`{ id, type, parent, points, edgePoints }`.
 
 ## Tests
 

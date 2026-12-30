@@ -8,7 +8,7 @@
 	import Blank from "#lib/icons/Blank.svelte"
 	import { registry } from "#lib/nodes/index.ts"
 	import type { EditorProps } from "#lib/nodes/types.ts"
-	import { edgeRole, isTombstone, nodeStatus } from "#lib/siot/node.ts"
+	import { edgeRole, isTombstone, nodeStatus, type Node } from "#lib/siot/node.ts"
 	import { getBestDesc, updatePoints, type Point } from "#lib/siot/point.ts"
 	import { store } from "#lib/siot/store.ts"
 	import type { TreeNode } from "#lib/siot/tree.ts"
@@ -60,6 +60,7 @@
 		findNode: (id: string) => store.findNode(id),
 		searchNodes: (query: string, type?: string) => store.searchNodes(query, 20, type),
 		resolveNode: (id: string) => store.resolveNode(id),
+		nodesAbove: (n: Node) => store.nodesAbove(n),
 		onEditPoints: (points: Point[]) => {
 			store.editPoints(t.key, points)
 		},

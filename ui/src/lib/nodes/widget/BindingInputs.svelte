@@ -8,11 +8,12 @@
 	import SelectInput from "#lib/inputs/SelectInput.svelte"
 	import TextInput from "#lib/inputs/TextInput.svelte"
 	import { inputContext, editTime } from "#lib/inputs/context.ts"
-	import { pointKeys, pointTypes, type Node } from "#lib/siot/node.ts"
+	import { pointKeys, type Node } from "#lib/siot/node.ts"
 	import { getText, newText, newTombstone } from "#lib/siot/point.ts"
 	import { NodeType, PointType } from "#lib/siot/schema.ts"
 	import type { NodeMatch } from "#lib/siot/search.ts"
 	import { pathBelow } from "../dashboard/paths.ts"
+	import { registry } from "../index.ts"
 	import type { EditorProps } from "../types.ts"
 
 	let {
@@ -114,7 +115,7 @@
 		key={name}
 		label="{name} point"
 		options={[[pointType, pointType]]}
-		extra={target ? pointTypes(target) : []}
+		extra={target ? registry.pointTypes(target) : []}
 	/>
 	<TextInput
 		type={PointType.BindKey}

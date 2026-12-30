@@ -3,6 +3,7 @@ package store
 import (
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/simpleiot/simpleiot/data"
 )
@@ -37,6 +38,14 @@ type EdgeCache struct {
 	mu     sync.RWMutex
 	byUp   map[string][]EdgeEntry // parentID -> children
 	byDown map[string][]EdgeEntry // childID -> parents
+	// gen counts changes, so what is worked out from the tree can be kept
+	// until the tree changes
+	gen atomic.Uint64
+}
+
+// Generation returns a number that goes up whenever an edge changes.
+func (ec *EdgeCache) Generation() uint64 {
+	return ec.gen.Load()
 }
 
 // NewEdgeCache creates a new empty EdgeCache
@@ -55,6 +64,7 @@ func (ec *EdgeCache) Set(entry EdgeEntry) {
 
 	ec.setByUp(entry)
 	ec.setByDown(entry)
+	ec.gen.Add(1)
 }
 
 func (ec *EdgeCache) setByUp(entry EdgeEntry) {
@@ -207,6 +217,9 @@ func (ec *EdgeCache) MergeEdgePoints(up, down, typ, origin string, pts data.Poin
 	entry.Points = merged
 	ec.setByUp(entry)
 	ec.setByDown(entry)
+	if changed {
+		ec.gen.Add(1)
+	}
 
 	return changed
 }
@@ -382,4 +395,5 @@ func (ec *EdgeCache) Reset() {
 
 	ec.byUp = make(map[string][]EdgeEntry)
 	ec.byDown = make(map[string][]EdgeEntry)
+	ec.gen.Add(1)
 }

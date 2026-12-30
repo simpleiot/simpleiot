@@ -96,11 +96,13 @@ siot_test_ui
 - `store/` - JetStream storage layer (boundary-origin streams, see ADR-7; each
   has a state stream holding its current values, see `store/state.go`; history
   is kept by age, and `store/trim.go` shortens the age when the disk runs short
-  of space)
+  of space; recording policies decide which points are written, in
+  `store/record.go` and `store/record/`)
 - `ui/` - Svelte web UI, served at `/`
 - `js/simpleiot-js/` - the browser client the Svelte UI bundles
 - `python/` - the `simpleiot` Python client, published to PyPI (see
   [Python client](python/README.md))
+- `script/` - the Starlark engine that runs the script of a function node
 - `modbus/` - Modbus protocol implementation
 - `network/` - Network management utilities
 
@@ -113,9 +115,14 @@ Most functionality is implemented as clients that:
 - Publish point updates back to the system
 - Are managed by the ClientManager system
 
-Common client types: SerialDev, CanBus, Rule, Db, SignalGenerator, Sync,
-Metrics, Modbus, OneWire, GPIO, IIO, Mqtt, Shelly, Particle, User, MsgService,
-etc.
+A client publishes readings on its own nodes with `SendSamples`, so a recording
+policy can limit them, and tags the config fields it writes itself with
+`record:"config"`. See
+[Samples and settings](docs/ref/client.md#samples-and-settings).
+
+Common client types: SerialDev, CanBus, Rule, Function, Db, SignalGenerator,
+Sync, Metrics, Modbus, OneWire, GPIO, IIO, Mqtt, Shelly, Particle, User,
+MsgService, etc.
 
 A node can sit in several places in the tree, and a client runs on the node's
 primary edge and on edges with no role, never on a mirror. Adding a client means

@@ -55,6 +55,7 @@ as a point nothing reads.
 | `dashboard`, `widget`, `link`                   | section 8, `docs/user/dashboards.md` |
 | `db`                                            | `docs/user/database.md`              |
 | `file`                                          | `docs/user/file.md`                  |
+| `function`                                      | `docs/user/function.md`              |
 | `gps`                                           | `docs/user/gps.md`                   |
 | `group`, `user`                                 | `docs/user/users-groups.md`          |
 | `metrics`                                       | `docs/user/metrics.md`               |

@@ -12,13 +12,16 @@ import { edgeRole, isTombstone, type Node } from "./node.ts"
 import {
 	clearText,
 	DataType,
+	get,
 	getBestDesc,
 	getBool,
 	getText,
 	newText,
+	newValue,
 	updatePoints,
 	type Point,
 } from "./point.ts"
+import { ancestorLevels } from "./record.ts"
 import { PointType } from "./schema.ts"
 import * as tree from "./tree.ts"
 import type { Forest, TreeNode } from "./tree.ts"
@@ -39,6 +42,7 @@ export type NodeOp =
 	| { kind: "add"; key: string; type: string | null }
 	| { kind: "message"; key: string; message: string }
 	| { kind: "delete"; key: string }
+	| { kind: "fieldMode"; key: string }
 	| { kind: "paste"; key: string }
 
 export interface NodeMsg {
@@ -654,6 +658,42 @@ export class TreeStore {
 		return undefined
 	}
 
+	// nodesAbove fetches the nodes a node can inherit from, nearest first.
+	nodesAbove(node: Node): Promise<Node[][]> {
+		return ancestorLevels(
+			node,
+			(id) => this.#nodeEdges(id),
+			(type) => registry.get(type)?.isInstance ?? false
+		)
+	}
+
+	// #nodeEdges fetches a node once for each of its parents, through every
+	// anchor it can be reached from. It is empty for a node out of reach.
+	async #nodeEdges(id: string): Promise<Node[]> {
+		const c = this.#conn
+		if (!c) {
+			throw new Error("not connected")
+		}
+		const byParent = new Map<string, Node>()
+		let failure: unknown
+		let answered = false
+		for (const anchor of this.anchors) {
+			try {
+				for (const n of await c.getNodes(anchor, "all", id, 0)) {
+					byParent.set(n.parent, n)
+				}
+				answered = true
+			} catch (err) {
+				// not under this anchor, unless every one fails
+				failure = err
+			}
+		}
+		if (!answered && !c.connected) {
+			throw failure
+		}
+		return [...byParent.values()]
+	}
+
 	#edgePoints(items: { nodeId: string; parentId: string; points: Point[] }[]) {
 		// an edge the tree does not have is a new child of a node on
 		// screen: fetch it, with its children if the parent is open
@@ -996,6 +1036,23 @@ export class TreeStore {
 		if (n.expDetail) {
 			this.onDetail?.(n.node, false)
 		}
+	}
+
+	// setFieldMode starts or stops storing every point of a node and those
+	// below it.
+	async setFieldMode(key: string, on: boolean) {
+		const n = this.find(key)
+		this.op = { kind: "none" }
+		if (!n) {
+			return
+		}
+		// later than the point it replaces, also when that came from a
+		// clock that is ahead
+		const last = get(n.node.points, PointType.FieldMode, "0")
+		const time = Math.max(Date.now(), last ? Date.parse(last.time) + 1 : 0)
+		await this.sendPoints(n.node.id, [
+			newValue(PointType.FieldMode, "0", on ? 1 : 0, new Date(time).toISOString()),
+		])
 	}
 
 	async sendMessage(key: string, message: string) {

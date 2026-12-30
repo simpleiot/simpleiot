@@ -276,7 +276,7 @@ func (s *mqttSchemaState) handle(topic string, payload []byte) {
 		pts[i].Origin = s.mqttID
 	}
 
-	if err := SendNodePoints(s.nc, nodeID, pts, false); err != nil {
+	if err := SendSamples(s.nc, nodeID, nil, pts, false); err != nil {
 		log.Println("MQTT: error sending schema points:", err)
 	}
 }
@@ -347,7 +347,7 @@ func (s *mqttSchemaState) reportFull(err error) {
 
 	p := data.NewPointString(data.PointTypeError, "", err.Error())
 
-	if e := SendNodePoint(s.nc, s.mqttID, p, false); e != nil {
+	if e := SendSamples(s.nc, s.mqttID, nil, data.Points{p}, false); e != nil {
 		log.Println("MQTT: error sending error point:", e)
 	}
 }
@@ -359,8 +359,8 @@ func (s *mqttSchemaState) clearFull() {
 
 	s.full = false
 
-	if err := SendNodePoint(s.nc, s.mqttID,
-		data.NewPointString(data.PointTypeError, "", ""), false); err != nil {
+	if err := SendSamples(s.nc, s.mqttID, nil,
+		data.Points{data.NewPointString(data.PointTypeError, "", "")}, false); err != nil {
 		log.Println("MQTT: error clearing error point:", err)
 	}
 }

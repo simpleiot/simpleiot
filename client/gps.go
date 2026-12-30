@@ -36,8 +36,13 @@ type GPS struct {
 	SimSpeed       float64 `point:"simSpeed"`
 	SimHeading     float64 `point:"simHeading"`
 	SimHeadingRate float64 `point:"simHeadingRate"`
-	SimReset       bool    `point:"simReset"`
+	SimReset       bool    `point:"simReset" record:"config"`
 	Period         float64 `point:"period"`
+
+	// which fixes are stored
+	RecordDistance float64 `point:"recordDistance"`
+	RecordInterval float64 `point:"recordInterval"`
+	RecordAll      bool    `point:"recordAll"`
 
 	// status / output
 	Latitude        float64 `point:"latitude"`
@@ -52,9 +57,9 @@ type GPS struct {
 	HDOP            float64 `point:"hdop"`
 	Connected       bool    `point:"connected"`
 	Rx              int     `point:"rx"`
-	RxReset         bool    `point:"rxReset"`
+	RxReset         bool    `point:"rxReset" record:"config"`
 	ErrorCount      int     `point:"errorCount"`
-	ErrorCountReset bool    `point:"errorCountReset"`
+	ErrorCountReset bool    `point:"errorCountReset" record:"config"`
 }
 
 // GPS client defaults, applied when the corresponding point is not set
@@ -64,6 +69,8 @@ const (
 	gpsDefaultPeriod      = 1
 	gpsDefaultSimSpeed    = 10
 	gpsDefaultHeadingRate = 5
+	// gpsStopTimeout bounds how long a stop waits for the source
+	gpsStopTimeout = 2 * time.Second
 )
 
 // gpsFix is the internal representation produced by every GPS source and
@@ -238,14 +245,21 @@ type gpsSource struct {
 	// connection or a gpsd session. It outlives a gpsd reconnect, which starts
 	// a session with a fresh copy of the config.
 	debug atomic.Int64
+	// record says which fixes to store. It is here for the same reason as
+	// debug.
+	record atomic.Pointer[gpsRecordConfig]
+	// done is closed when the source has published its last points
+	done chan struct{}
 }
 
-func newGPSSource(debug int) *gpsSource {
+func newGPSSource(config GPS) *gpsSource {
 	src := &gpsSource{
 		stop:  make(chan struct{}),
 		reset: make(chan string, 4),
+		done:  make(chan struct{}),
 	}
-	src.setDebug(debug)
+	src.setDebug(config.Debug)
+	src.setRecord(config.recordConfig())
 	return src
 }
 
@@ -254,57 +268,14 @@ func (s *gpsSource) debugLevel() int {
 	return int(s.debug.Load())
 }
 
+// setRecord changes which fixes a running source stores
+func (s *gpsSource) setRecord(config gpsRecordConfig) {
+	s.record.Store(&config)
+}
+
 // setDebug changes the level a running source logs at
 func (s *gpsSource) setDebug(debug int) {
 	s.debug.Store(int64(debug))
-}
-
-// gpsCounters tracks the receive and error counts for a source goroutine.
-// Kept local to the goroutine rather than in GPSClient.config to avoid racing
-// with the Run loop.
-type gpsCounters struct {
-	gc         *GPSClient
-	rx         int
-	errorCount int
-}
-
-func (c *gpsCounters) countRx() {
-	c.rx++
-	c.gc.sendStatus(data.PointTypeRx, float64(c.rx))
-}
-
-func (c *gpsCounters) countError() {
-	c.errorCount++
-	c.gc.sendStatus(data.PointTypeErrorCount, float64(c.errorCount))
-}
-
-// handleReset zeroes the counter named by a reset request from the Run loop
-func (c *gpsCounters) handleReset(typ string) {
-	switch typ {
-	case data.PointTypeRx:
-		c.rx = 0
-		c.gc.sendStatus(data.PointTypeRx, 0)
-	case data.PointTypeErrorCount:
-		c.errorCount = 0
-		c.gc.sendStatus(data.PointTypeErrorCount, 0)
-	}
-}
-
-// gpsConnState publishes the connected point when the state changes. Like
-// gpsCounters, it is local to a source goroutine.
-type gpsConnState struct {
-	gc        *GPSClient
-	connected bool
-	known     bool
-}
-
-func (c *gpsConnState) set(connected bool) {
-	if c.known && c.connected == connected {
-		return
-	}
-	c.known = true
-	c.connected = connected
-	c.gc.sendStatus(data.PointTypeConnected, data.BoolToFloat(connected))
 }
 
 // withDefaults returns a copy of the config with unset fields filled in.
@@ -347,43 +318,29 @@ func (gc *GPSClient) resumeSim(config GPS) GPS {
 	return config
 }
 
-// publish sends a fix to the GPS node. Every point in the fix shares one
-// timestamp.
-//
-// The points sent are returned so a source can log exactly what it published,
-// which is how the simulator provides the detail the hardware sources get by
-// logging their raw input. A fix carrying no values sends nothing and returns
-// nothing.
-func (gc *GPSClient) publish(fix gpsFix) data.Points {
-	pts := fix.points(time.Now())
-	if len(pts) <= 0 {
-		return nil
-	}
-
-	if fix.Latitude != nil && fix.Longitude != nil {
-		gc.pos.set(*fix.Latitude, *fix.Longitude, fix.Heading)
-	}
-
-	err := SendNodePoints(gc.nc, gc.nodeID, pts, false)
-	if err != nil {
-		gc.log.Printf("Error sending points: %v", err)
-	}
-
-	return pts
-}
-
 // sendStatus publishes a single status point on the GPS node
 func (gc *GPSClient) sendStatus(typ string, value float64) {
-	err := SendNodePoints(gc.nc, gc.nodeID,
+	err := SendSamples(gc.nc, gc.nodeID, GPS{},
 		data.Points{data.NewPointFloat(typ, "", value)}, false)
 	if err != nil {
 		gc.log.Printf("Error sending %v point: %v", typ, err)
 	}
 }
 
+// send publishes points on the GPS node that are all stored or all not, which
+// policy says
+func (gc *GPSClient) send(policy string, pts data.Points) {
+	err := SendNodePointsPolicy(gc.nc, gc.nodeID, policy, pts, false)
+	if err != nil {
+		gc.log.Printf("Error sending points: %v", err)
+	}
+}
+
 // runSource dispatches to the configured source and blocks until the source
 // is stopped
 func (gc *GPSClient) runSource(config GPS, src *gpsSource) {
+	defer close(src.done)
+
 	if config.Disabled {
 		gc.log.Printf("%v: disabled", config.Description)
 		return
@@ -447,7 +404,7 @@ func (gc *GPSClient) Run() error {
 			config = gc.resumeSim(config)
 		}
 
-		src = newGPSSource(config.Debug)
+		src = newGPSSource(config)
 		go gc.runSource(config, src)
 	}
 
@@ -487,7 +444,13 @@ done:
 	for {
 		select {
 		case <-gc.stop:
+			done := src.done
 			stopCurrentSource()
+			// let it store its last fix before the store stops
+			select {
+			case <-done:
+			case <-time.After(gpsStopTimeout):
+			}
 			gc.log.Printf("Stopped client: %v", gc.config.Description)
 			break done
 
@@ -529,6 +492,11 @@ done:
 					// the level is read back from the config.
 					if src != nil {
 						src.setDebug(gc.config.Debug)
+					}
+				case data.PointTypeRecordDistance, data.PointTypeRecordInterval,
+					data.PointTypeRecordAll:
+					if src != nil {
+						src.setRecord(gc.config.recordConfig())
 					}
 				case data.PointTypeSimReset:
 					if p.Bool() {

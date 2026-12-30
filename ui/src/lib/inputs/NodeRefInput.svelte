@@ -21,6 +21,7 @@
 		resolve,
 		findNode,
 		suggest = null,
+		none = "",
 		onPick,
 	}: {
 		type: string
@@ -31,6 +32,8 @@
 		// findNode looks among the nodes on the page, which stay live
 		findNode: (id: string) => Node | undefined
 		suggest?: { id: string; description: string } | null
+		// none is the value that stands for no node
+		none?: string
 		// onPick hears the match chosen, with its chain of ancestors
 		onPick?: (m: NodeMatch) => void
 	} = $props()
@@ -39,7 +42,8 @@
 	const id = $props.id()
 	const listId = `${id}-list`
 
-	const value = $derived(getText(ctx.node.points, type, key))
+	const stored = $derived(getText(ctx.node.points, type, key))
+	const value = $derived(stored === none ? "" : stored)
 
 	// ---- the chosen node
 
@@ -213,7 +217,7 @@
 				<span>not found</span>
 			{/if}
 			<code class="id" title={value}>{value.slice(0, 8)}</code>
-			<IconButton label="Clear" onclick={() => set("")}><XIcon size={16} /></IconButton>
+			<IconButton label="Clear" onclick={() => set(none)}><XIcon size={16} /></IconButton>
 		</div>
 	{/if}
 </Label>

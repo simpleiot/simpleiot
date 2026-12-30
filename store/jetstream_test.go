@@ -17,7 +17,7 @@ import (
 	"github.com/simpleiot/simpleiot/data"
 )
 
-func newTestNatsServer(t *testing.T, storeDir string) (*server.Server, *nats.Conn) {
+func newTestNatsServer(t testing.TB, storeDir string) (*server.Server, *nats.Conn) {
 	t.Helper()
 
 	opts := &server.Options{

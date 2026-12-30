@@ -7,7 +7,8 @@
 // Points are returned in the shape the web UI reads:
 //   { type, key, time, dataType, value, text, tombstone, origin }
 // with time as an ISO 8601 string, value the numeric value (0 for text
-// points), and text the string value ("" for numeric points).
+// points), and text the string value ("" for numeric points). A point
+// whose value is a time has it in text, in RFC 3339 form to the nanosecond.
 //
 // The Go tests in data/point_fixture_test.go write the fixtures in testdata/
 // that test.js checks this file against, so the two encoders cannot drift
@@ -23,6 +24,7 @@ export const DataType = {
 	Int: 2,
 	String: 3,
 	JSON: 4,
+	Time: 5,
 }
 
 const nodeFrameVersion = 1
@@ -184,6 +186,45 @@ function nanosToISO(ns) {
 	return new Date(ms).toISOString()
 }
 
+// timeText writes the time a time point holds the way data.Point.Txt does:
+// RFC 3339 in UTC, with as many fraction digits as the nanoseconds need.
+function timeText(data) {
+	if (data.length !== 8) {
+		return ""
+	}
+	const ns = new DataView(
+		data.buffer,
+		data.byteOffset,
+		data.byteLength
+	).getBigInt64(0, true)
+	let secs = ns / 1000000000n
+	let frac = ns % 1000000000n
+	if (frac < 0n) {
+		secs -= 1n
+		frac += 1000000000n
+	}
+	const whole = new Date(Number(secs) * 1000).toISOString().slice(0, 19)
+	const digits = frac.toString().padStart(9, "0").replace(/0+$/, "")
+	return whole + (digits === "" ? "" : "." + digits) + "Z"
+}
+
+const timeTextRe =
+	/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/
+
+// timeBytes reads a time in RFC 3339 form into the eight bytes of a time
+// point, keeping its nanoseconds.
+function timeBytes(text) {
+	const m = timeTextRe.exec(text)
+	const ms = !m ? NaN : Date.parse(m[1] + m[3])
+	if (Number.isNaN(ms)) {
+		throw new Error(`invalid time value ${text}`)
+	}
+	const ns = BigInt(ms) * 1000000n + BigInt((m[2] ?? "").padEnd(9, "0"))
+	const b = new Uint8Array(8)
+	new DataView(b.buffer).setBigInt64(0, ns, true)
+	return b
+}
+
 // intBytes sizes an integer the way data.Point.PutInt does: 1, 2, 4, or 8
 // bytes by magnitude.
 function intBytes(v) {
@@ -220,10 +261,13 @@ function intBytes(v) {
 // shape. The rule is the one the HTTP API applied to JSON points: a text
 // value makes a string point, otherwise a non-zero value makes a float
 // point, otherwise the point carries no data. A dataType of JSON or Int is
-// honored when the matching field is set, and raw data is passed through
-// when the point carries it.
+// honored when the matching field is set, a dataType of Time reads the
+// time from text, and raw data is passed through when the point carries it.
 function pointData(p) {
 	const { text = "", value = 0, dataType = DataType.Unknown, data } = p
+	if (dataType === DataType.Time && text !== "") {
+		return [DataType.Time, timeBytes(text)]
+	}
 	if (text !== "") {
 		const dt = dataType === DataType.JSON ? DataType.JSON : DataType.String
 		return [dt, TE.encode(text)]
@@ -294,10 +338,12 @@ function decodePoint(r) {
 	const data = r.bytes()
 	const tombstone = r.i32()
 	const origin = r.string()
-	const text =
-		dataType === DataType.String || dataType === DataType.JSON
-			? TD.decode(data)
-			: ""
+	let text = ""
+	if (dataType === DataType.String || dataType === DataType.JSON) {
+		text = TD.decode(data)
+	} else if (dataType === DataType.Time) {
+		text = timeText(data)
+	}
 	return {
 		type,
 		key,

@@ -41,6 +41,13 @@ backfill history already in the streams. Streams that appear after the client
 starts, such as the replica stream for a newly adopted device, are consumed from
 their beginning so the device's initial catch-up is captured.
 
+### Limiting what is recorded
+
+The database receives the points the store keeps. For readings, that is by
+default their shape and one point at least every 10 minutes. To record more or
+less, set a [recording policy](../ref/store.md#recording-policy) on the node or
+on a group above it. Rules and dashboards still see every value.
+
 ### When the database is unavailable
 
 The same mechanism covers an outage in the time-series database itself. If

@@ -9,6 +9,7 @@ export default defineNodeType({
 	icon: HardDriveIcon,
 	parents: [],
 	hasChildren: true,
+	isInstance: true,
 	sortKey: "A",
 	editor: Editor,
 	widget: "status",

@@ -70,7 +70,7 @@ func (m *Metric) AddSample(s float64) error {
 	m.avg.AddPoint(p)
 
 	if now.Sub(m.lastReport) > m.reportPeriod {
-		err := SendNodePoint(m.nc, m.nodeID, m.avg.GetAverage(), false)
+		err := SendSamples(m.nc, m.nodeID, nil, data.Points{m.avg.GetAverage()}, false)
 		if err != nil {
 			return err
 		}

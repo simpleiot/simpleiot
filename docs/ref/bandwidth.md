@@ -134,6 +134,8 @@ For a device on a plan of tens of megabytes a month:
 - Count the points the device writes. A point written once a minute costs about
   19 MB a month, so on a 30 MB plan the whole device can afford about one point
   every two minutes.
+- Set a [recording policy](store.md#recording-policy) on nodes that report more
+  often than the upstream needs.
 - Do the first sync of a device with history on an unmetered network.
 - Watch `txBytes`, `rxBytes`, and the sync count for a few days after
   deployment. A rising sync count means reconnects, which cost data even when
@@ -141,9 +143,9 @@ For a device on a plan of tens of megabytes a month:
 
 ## Ideas
 
-None of these are implemented. They are directions for bringing the cost of a
-point, and of an idle connection, down further. The estimates are rough and each
-idea needs measuring before it is adopted.
+Except where noted, none of these are implemented. They are directions for
+bringing the cost of a point, and of an idle connection, down further. The
+estimates are rough and each idea needs measuring before it is adopted.
 
 ### Send on change
 
@@ -153,10 +155,11 @@ and 1-Wire clients already publish a value only when it changes (IIO with a
 so a graph and an upstream always have a recent sample. That refresh is most of
 what an unchanging input costs.
 
-The filtering belongs in the client that reads the input, which knows the
-signal's units and noise, so local rules, local history, and the upstream all
-see the same points and sync stays a faithful copy of the device's stream. A
-shared helper for the IO clients could offer:
+A [recording policy](store.md#recording-policy) does this for any node today: it
+limits what is stored, and so what is synced, while local rules still see every
+value. Filtering in the client that reads the input suits a value nothing on the
+device needs at the full rate, and saves the local traffic as well. A shared
+helper for the IO clients could offer:
 
 - a deadband for every analog input, as an absolute change or a percent of
   range, compared against the last published value so slow drift is still

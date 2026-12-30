@@ -44,7 +44,7 @@ type GPIO struct {
 	LineName        string `point:"lineName"`
 	Error           string `point:"error"`
 	ErrorCount      int    `point:"errorCount"`
-	ErrorCountReset bool   `point:"errorCountReset"`
+	ErrorCountReset bool   `point:"errorCountReset" record:"config"`
 }
 
 const (
@@ -506,7 +506,7 @@ func (c *GPIOClient) resetErrorCount() {
 
 // sendPoints publishes points on this client's own node
 func (c *GPIOClient) sendPoints(pts data.Points) {
-	if err := SendNodePoints(c.nc, c.config.ID, pts, false); err != nil {
+	if err := SendSamples(c.nc, c.config.ID, c.config, pts, false); err != nil {
 		c.log.Printf("Error sending points: %v", err)
 	}
 }

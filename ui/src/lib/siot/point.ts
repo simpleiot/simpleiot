@@ -5,7 +5,8 @@ import { PointType } from "./schema.ts"
 
 // Point mirrors data.Point in the shape the codec in simpleiot-js reads
 // and writes. time is an ISO 8601 string; value is 0 for text points and
-// text is "" for numeric ones.
+// text is "" for numeric ones. A point whose value is a time has it in
+// text, in RFC 3339 form to the nanosecond.
 export interface Point {
 	type: string
 	key: string
@@ -24,6 +25,7 @@ export const DataType = {
 	Int: 2,
 	String: 3,
 	JSON: 4,
+	Time: 5,
 } as const
 
 // blankMagicValue is the text a number input holds while it is empty, so
@@ -77,7 +79,7 @@ const keyInt = (key: string) => (isInt(key) ? Number.parseInt(key, 10) : 0)
 // order, for points that hold a list with one entry per key.
 export function getTextArray(points: readonly Point[], type: string): string[] {
 	return points
-		.filter((p) => p.type === type && p.tombstone === 0)
+		.filter((p) => p.type === type && p.tombstone % 2 === 0)
 		.reverse()
 		.sort((a, b) => keyInt(a.key) - keyInt(b.key))
 		.map((p) => p.text)
@@ -147,7 +149,7 @@ export function clearText(points: readonly Point[]): Point[] {
 }
 
 export function filterDeleted(points: readonly Point[]): Point[] {
-	return points.filter((p) => p.tombstone === 0)
+	return points.filter((p) => p.tombstone % 2 === 0)
 }
 
 // compare orders points by type, then key (numerically when both are
@@ -239,6 +241,9 @@ const specialPoints: readonly string[] = [
 	PointType.Binary,
 	PointType.Download,
 	PointType.Progress,
+	PointType.RecordPolicy,
+	PointType.RecordPeriod,
+	PointType.RecordMinChange,
 ]
 
 export function filterSpecialPoints(points: readonly Point[]): Point[] {
@@ -252,9 +257,25 @@ export function renderPoint2(p: Point): { desc: string; value: string } {
 	return { desc: p.type + ":" + key, value }
 }
 
+// timeValue returns the time a time point holds, to the millisecond, or
+// undefined for any other point.
+export function timeValue(p: Point): Date | undefined {
+	if (p.dataType !== DataType.Time) {
+		return undefined
+	}
+	const d = new Date(p.text.replace(/(\.\d{3})\d+/, "$1"))
+	return Number.isNaN(d.valueOf()) ? undefined : d
+}
+
+const timeTextRe = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:\d\d)$/
+
 // formatRaw shows a point's value as the raw view edits it: a string or
-// JSON point in quotes, a number bare, and a point with no data empty.
+// JSON point in quotes, a number or a time bare, and a point with no data
+// empty.
 export function formatRaw(p: Point): string {
+	if (p.dataType === DataType.Time) {
+		return p.text
+	}
 	if (p.dataType === DataType.String || p.dataType === DataType.JSON) {
 		return JSON.stringify(p.text)
 	}
@@ -265,7 +286,8 @@ export function formatRaw(p: Point): string {
 }
 
 // parseRaw reads a value typed in the raw view into the point it sets, or
-// undefined when the text is neither a quoted string nor a number. An
+// undefined when the text is not a quoted string, a number, or a time such
+// as 2026-12-30T08:00:35Z. An
 // edited number keeps the type of the point it replaces; a new one is an
 // int when written as an integer, as in a node file. Empty text clears
 // the point's data.
@@ -292,6 +314,9 @@ export function parseRaw(
 		}
 		const dataType = prev?.dataType === DataType.JSON ? DataType.JSON : DataType.String
 		return { type, key, time, dataType, value: 0, text, tombstone: 0 }
+	}
+	if (timeTextRe.test(t)) {
+		return { type, key, time, dataType: DataType.Time, value: 0, text: t, tombstone: 0 }
 	}
 	const value = Number(t)
 	if (!Number.isFinite(value)) {

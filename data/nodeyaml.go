@@ -89,7 +89,7 @@ func (r *RootYAML) UnmarshalYAML(b []byte) error {
 	}
 
 	for _, v := range fields {
-		key := v.Key.String()
+		key := keyText(v.Key)
 
 		if nodeKeyReserved(key) {
 			return fmt.Errorf("root: %v does not apply here, since root: holds points for this instance's "+
@@ -159,7 +159,8 @@ func pointKey(k string) string {
 // point is not configuration, and raw bytes have no readable form; no node type
 // configures either today.
 func writable(p Point) bool {
-	if p.Tombstone != 0 || nodeKeyReserved(p.Type) {
+	// field mode is a passing state, which an import should not start
+	if p.Tombstone != 0 || nodeKeyReserved(p.Type) || p.Type == PointTypeFieldMode {
 		return false
 	}
 
@@ -327,7 +328,7 @@ func (n *NodeYAML) UnmarshalYAML(b []byte) error {
 	}
 
 	for _, v := range values {
-		if v.Key.String() == "type" {
+		if keyText(v.Key) == "type" {
 			return fmt.Errorf("this looks like the old export format, where a node names its type in a type: field. " +
 				"Nodes are now spelled with the node type as the key: `- group:` with the points indented under it. " +
 				"Re-export the tree with `siot export` to get a file in the current format")
@@ -338,7 +339,7 @@ func (n *NodeYAML) UnmarshalYAML(b []byte) error {
 		return fmt.Errorf("a node is a single key, the node type, with its points below it; found %v keys", len(values))
 	}
 
-	*n = NodeYAML{Type: values[0].Key.String()}
+	*n = NodeYAML{Type: keyText(values[0].Key)}
 
 	body := values[0].Value
 	if body == nil {
@@ -355,7 +356,7 @@ func (n *NodeYAML) UnmarshalYAML(b []byte) error {
 	}
 
 	for _, f := range fields {
-		key := f.Key.String()
+		key := keyText(f.Key)
 
 		switch key {
 		case nodeKeyParent:
@@ -417,15 +418,24 @@ func edgePointsFromNode(node ast.Node) (Points, error) {
 	var out Points
 
 	for _, v := range values {
-		points, err := pointsFromNode(v.Key.String(), v.Value)
+		points, err := pointsFromNode(keyText(v.Key), v.Value)
 		if err != nil {
-			return nil, fmt.Errorf("%v: %w", v.Key.String(), err)
+			return nil, fmt.Errorf("%v: %w", keyText(v.Key), err)
 		}
 
 		out = append(out, points...)
 	}
 
 	return out, nil
+}
+
+// keyText returns a mapping key without the quotes it may be written with. A
+// point key that looks like a number is exported in quotes.
+func keyText(k ast.MapKeyNode) string {
+	if s, ok := k.(*ast.StringNode); ok {
+		return s.Value
+	}
+	return k.String()
 }
 
 // mappingValues returns the key/value pairs of a mapping node, accepting both
@@ -455,7 +465,7 @@ func pointsFromNode(typ string, node ast.Node) (Points, error) {
 		points := make(Points, 0, len(values))
 
 		for _, v := range values {
-			p, err := pointFromScalar(typ, v.Key.String(), v.Value)
+			p, err := pointFromScalar(typ, keyText(v.Key), v.Value)
 			if err != nil {
 				return nil, err
 			}

@@ -37,7 +37,8 @@ describe("node types", () => {
 			) {
 				continue
 			}
-			const text = readFileSync(f, "utf8")
+			// typeof x === "function" is about JavaScript, not the node type
+			const text = readFileSync(f, "utf8").replace(/typeof [\w.]+ [!=]==? "\w+"/g, "")
 			for (const m of text.matchAll(/(?:[!=]==?\s*|case\s+)(["'`])(\w+)\1/g)) {
 				const literal = m[2] ?? ""
 				if (types.has(literal)) {

@@ -11,6 +11,54 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-30
+
+### Added
+
+- **A function node calculates points with a short script.** Work out a value
+  from several inputs, keep totals, control an output, or copy points from one
+  node to another. Timers and edge triggers are built in. See
+  [Function](docs/user/function.md).
+- **A recording policy sets how much of a node's data is stored.** Keep the
+  shape of a signal, the average of each period, only changes, everything, or
+  nothing, for a node and those below it. Rules and dashboards still see every
+  value. See [Recording policy](docs/ref/store.md#recording-policy).
+- **A Field mode button on every node stores all of its points for 15 minutes**,
+  and those of the nodes below it, so a signal can be graphed in full while
+  debugging. See [Field mode](docs/ref/store.md#field-mode).
+- **A point can hold a time as its value**, such as when an alarm condition
+  started. Functions, Sparkplug metrics, and the JavaScript and Python clients
+  support it. See [point encoding](docs/ref/data.md#binary-point-encoding).
+
+### Changed
+
+- **Samples are stored by their shape, not every one** (incompatible). This
+  saves space and bandwidth in the history, the database, and on an upstream.
+  Steps, peaks, bends, and on/off changes are kept, with at least one point
+  every 10 minutes, and settings are always stored. History is still kept for
+  [one year](docs/ref/store.md#retention-and-durability) by default. To store
+  every sample as before, set the recording policy of the root node to `all`.
+- **Points of nodes under a serial node are no longer sent to the MCU**
+  (incompatible), and no longer affect the serial link's own settings. Use a
+  [function](docs/user/function.md) to send another node's points to an MCU.
+- **GPS nodes store fewer fixes** (incompatible). A fix is stored every 50
+  meters, at each turn, and at least once a minute, so a parked receiver no
+  longer fills the history. Turn on **Store every fix** to keep them all. See
+  [Which Fixes Are Stored](docs/user/gps.md#which-fixes-are-stored).
+- **System metrics are read every 5 seconds on new nodes**, instead of every 2
+  minutes, so rules and dashboards act on current values. Not every reading is
+  stored: the default policy above keeps the shape of each metric, with at least
+  one point every 10 minutes. Existing nodes keep their period. See
+  [System Metrics](docs/user/metrics.md#system-metrics).
+
+### Fixed
+
+- **A Gen1 Shelly device that was unreachable when Simple IoT started now
+  responds to commands once it is back.** Before, it showed its state but
+  ignored rules and the UI until Simple IoT was restarted.
+- **An exported node file can be imported again when a point has a key such as
+  `0` beside named keys.**
+
 ## [0.38.2] - 2026-12-28
 
 ### Fixed

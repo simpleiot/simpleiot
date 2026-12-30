@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import {
+	DataType,
 	decodeNodes,
 	decodePoints,
 	encodePoints,
@@ -110,5 +111,36 @@ test("refuses points larger than the message limit", () => {
 	assert.throws(
 		() => encodePoints([{ type: "svg", key: "0", text }]),
 		/message limit/
+	)
+})
+
+test("a time value keeps its nanoseconds", () => {
+	for (const text of [
+		"2026-12-30T08:00:35.123456789Z",
+		"2026-12-30T08:00:35Z",
+		"1969-12-31T23:59:59.5Z",
+	]) {
+		const [p] = decodePoints(
+			encodePoints([{ type: "since", key: "0", dataType: DataType.Time, text }])
+		)
+		assert.equal(p.dataType, DataType.Time)
+		assert.equal(p.text, text)
+		assert.equal(p.value, 0)
+	}
+	// a zone offset is read, and written back in UTC
+	const [p] = decodePoints(
+		encodePoints([
+			{
+				type: "since",
+				dataType: DataType.Time,
+				text: "2026-12-30T03:00:35.1-05:00",
+			},
+		])
+	)
+	assert.equal(p.text, "2026-12-30T08:00:35.1Z")
+	assert.throws(
+		() =>
+			encodePoints([{ type: "since", dataType: DataType.Time, text: "noon" }]),
+		/invalid time value/
 	)
 })

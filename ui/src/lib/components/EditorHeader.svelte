@@ -1,10 +1,13 @@
 <script lang="ts">
 	// EditorHeader is the line every node editor starts with: the type's
-	// icon, the node's description, and a note when it is disabled.
+	// icon, the node's description, and a note when it is disabled, sets a
+	// recording policy, or is in field mode.
 	import type { Snippet } from "svelte"
+	import { inputContext } from "#lib/inputs/context.ts"
 	import type { Icon } from "#lib/nodes/registry.ts"
 	import type { Node } from "#lib/siot/node.ts"
 	import { getBool, getText } from "#lib/siot/point.ts"
+	import { customPolicies, fieldModeLeft } from "#lib/siot/record.ts"
 	import { PointType } from "#lib/siot/schema.ts"
 
 	let {
@@ -36,6 +39,9 @@
 		children?: Snippet
 	} = $props()
 
+	const ctx = inputContext()
+	const policies = $derived(customPolicies(node))
+	const fieldMode = $derived(fieldModeLeft(node, ctx.now))
 	const disabled = $derived(showDisabled && getBool(node.points, PointType.Disabled))
 </script>
 
@@ -48,6 +54,14 @@
 	{@render children?.()}
 	{#if disabled}<span>(disabled)</span>{/if}
 	<span class="type">{typeLabel}</span>
+	{#if policies.length > 0}
+		<span class="type custom" title={policies.join("\n")}>recording policy</span>
+	{/if}
+	{#if fieldMode > 0}
+		<span class="type field" title="Every point of this node and those below it is stored"
+			>field mode, {fieldMode} min left</span
+		>
+	{/if}
 </div>
 
 <style>
@@ -89,6 +103,17 @@
 		border-radius: 3px;
 		padding: 0 6px;
 		white-space: nowrap;
+	}
+
+	.custom {
+		color: var(--blue);
+		border-color: var(--blue);
+	}
+
+	.field {
+		color: var(--on-color);
+		background: var(--blue);
+		border-color: var(--blue);
 	}
 
 	.highlight {

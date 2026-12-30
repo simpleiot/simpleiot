@@ -10,9 +10,10 @@
 	import OptionInput from "#lib/inputs/OptionInput.svelte"
 	import SelectInput from "#lib/inputs/SelectInput.svelte"
 	import TextInput from "#lib/inputs/TextInput.svelte"
-	import { pointKeys, pointTypes, type Node } from "#lib/siot/node.ts"
+	import { pointKeys, type Node } from "#lib/siot/node.ts"
 	import { getBool, getText } from "#lib/siot/point.ts"
 	import { NodeType, PointType, PointValue } from "#lib/siot/schema.ts"
+	import { registry } from "../index.ts"
 	import type { EditorProps } from "../types.ts"
 	import TrendingDown from "@lucide/svelte/icons/trending-down"
 	import TrendingUp from "@lucide/svelte/icons/trending-up"
@@ -85,7 +86,7 @@
 				[PointType.LightSet, "set light state"],
 				[PointType.SwitchSet, "set switch state"],
 			]}
-			extra={target ? pointTypes(target) : []}
+			extra={target ? registry.pointTypes(target) : []}
 		/>
 		<TextInput
 			type={PointType.PointKey}

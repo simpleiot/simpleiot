@@ -167,10 +167,10 @@ done:
 					log.Printf("Shelly %v: device at %v reports MAC %q, not moving it from %v",
 						id, ip, di.MAC, io.IP)
 				} else if io.IP != ip {
-					err := SendNodePoint(sc.nc, io.ID, func() data.Point {
+					err := SendSamples(sc.nc, io.ID, io, func() data.Points {
 						p := data.NewPointString(data.PointTypeIP, "", ip)
 						p.Origin = sc.config.ID
-						return p
+						return data.Points{p}
 					}(), false)
 
 					if err != nil {
@@ -179,10 +179,10 @@ done:
 				}
 
 				if io.Offline {
-					err := SendNodePoint(sc.nc, io.ID, func() data.Point {
+					err := SendSamples(sc.nc, io.ID, io, func() data.Points {
 						p := data.NewPointFloat(data.PointTypeOffline, "", 0)
 						p.Origin = sc.config.ID
-						return p
+						return data.Points{p}
 					}(), false)
 
 					if err != nil {

@@ -229,6 +229,69 @@ const (
 	PointTypeMinActive   = "minActive"
 	PointTypeMinInactive = "minInactive"
 
+	// NodeTypeFunction runs a script that sets named outputs from named
+	// inputs. See docs/user/function.md.
+	NodeTypeFunction = "function"
+
+	PointTypeScript = "script"
+	// PointTypeMinInterval is the shortest time in seconds between two runs.
+	// PointTypePeriod also runs the script when nothing changes.
+	PointTypeMinInterval = "minInterval"
+
+	// The points of an input are keyed by its name in the script. It is
+	// either read from a node, or a value entered on the function.
+	PointTypeInputNode = "inputNode"
+	PointTypeInputType = "inputType"
+	// PointTypeInputKey is PointValueAllKeys for a set with every key
+	PointTypeInputKey      = "inputKey"
+	PointTypeInputMaxAge   = "inputMaxAge"
+	PointTypeInputOptional = "inputOptional"
+	PointTypeInputValue    = "inputValue"
+
+	// The points of an output are keyed by its name in the script, which is
+	// also the type of the point that holds it on the function.
+	// PointTypeOutputNode is PointValueSelf, or a node to send it to as well.
+	// PointTypeUnits is keyed the same way.
+	PointTypeOutputNode    = "outputNode"
+	PointTypeOutputType    = "outputType"
+	PointTypeOutputKey     = "outputKey"
+	PointTypeOutputInitial = "outputInitial"
+	// PointTypeOutputSetting sends an output as a setting, which is always
+	// stored, rather than as a sample
+	PointTypeOutputSetting = "outputSetting"
+	// PointTypeOutputRepeat sends an output on every run, changed or not
+	PointTypeOutputRepeat = "outputRepeat"
+	// PointTypeFunctionState is what the functions of a script that
+	// remember something keep between runs, such as when a condition
+	// started. The key is the name the script gave the call.
+	PointTypeFunctionState = "functionState"
+
+	PointValueSelf    = "self"
+	PointValueAllKeys = "*"
+
+	// PointTypeRecordPolicy sets which points of a node, and of the nodes
+	// below it, the store keeps. The key is the point type it applies to;
+	// key 0 is the default for every sample. PointTypeRecordPeriod
+	// (seconds) and PointTypeRecordMinChange (in the units of the point)
+	// are keyed the same way. See docs/ref/store.md.
+	PointTypeRecordPolicy    = "recordPolicy"
+	PointTypeRecordPeriod    = "recordPeriod"
+	PointTypeRecordMinChange = "recordMinChange"
+
+	// PointTypeFieldMode set to 1 stores every point of a node and the
+	// nodes below it, whatever the policies say. The store sets it back to
+	// 0 when 15 minutes have passed since the time of the point.
+	PointTypeFieldMode = "fieldMode"
+
+	PointValueRecordAll    = "all"
+	PointValueRecordNone   = "none"
+	PointValueRecordPeriod = "period"
+	PointValueRecordChange = "change"
+	PointValueRecordSlope  = "slope"
+	// PointValueRecordSample says points of a type are samples, and leaves
+	// how many are stored to the node's default or a policy above it.
+	PointValueRecordSample = "sample"
+
 	NodeTypeAction         = "action"
 	NodeTypeActionInactive = "actionInactive"
 
@@ -660,6 +723,12 @@ const (
 	PointValueFixQualityEstimated = 6
 	PointValueFixQualityManual    = 7
 	PointValueFixQualitySimulated = 8
+
+	// Which GPS fixes are stored: one this far in meters from the last
+	// stored fix, one this many seconds after it, or all of them.
+	PointTypeRecordDistance = "recordDistance"
+	PointTypeRecordInterval = "recordInterval"
+	PointTypeRecordAll      = "recordAll"
 
 	// GPS gpsd source config
 	PointTypeGpsdAddress = "gpsdAddress" // host:port, default localhost:2947

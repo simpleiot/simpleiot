@@ -60,6 +60,9 @@ const (
 	PointDataTypeInt     PointDataType = 2
 	PointDataTypeString  PointDataType = 3
 	PointDataTypeJSON    PointDataType = 4
+	// PointDataTypeTime is a time as a value, in nanoseconds since 1970.
+	// It is separate from Point.Time, which is when the value was taken.
+	PointDataTypeTime PointDataType = 5
 )
 
 // Point is a flexible data structure that can be used to represent
@@ -154,7 +157,9 @@ func (p *Point) UnmarshalJSON(b []byte) error {
 	}
 
 	// Use legacy value/text fields (frontend sends these alongside dataType)
-	if pj.Text != "" {
+	if t, err := time.Parse(time.RFC3339Nano, pj.Text); err == nil && pj.DataType == PointDataTypeTime {
+		p.PutTime(t)
+	} else if pj.Text != "" {
 		p.PutString(pj.Text)
 	} else if pj.Value != 0 {
 		p.PutFloat(pj.Value)
@@ -198,7 +203,9 @@ func (p *Point) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		return nil
 	}
 
-	if pj.Text != "" {
+	if t, err := time.Parse(time.RFC3339Nano, pj.Text); err == nil && pj.DataType == PointDataTypeTime {
+		p.PutTime(t)
+	} else if pj.Text != "" {
 		p.PutString(pj.Text)
 	} else if pj.Value != 0 {
 		p.PutFloat(pj.Value)
@@ -229,6 +236,33 @@ func NewPointInt(typ, key string, value int64) Point {
 	p := Point{Type: typ, Key: key}
 	p.PutInt(value)
 	return p
+}
+
+// NewPointTime creates a new Point whose value is a time
+func NewPointTime(typ, key string, value time.Time) Point {
+	p := Point{Type: typ, Key: key}
+	p.PutTime(value)
+	return p
+}
+
+// ValueTime decodes a time value from the point, in UTC
+func (p *Point) ValueTime() (time.Time, error) {
+	if p.DataType != PointDataTypeTime {
+		return time.Time{}, fmt.Errorf("point is not a time")
+	}
+	if len(p.Data) != 8 {
+		return time.Time{}, fmt.Errorf("invalid length for time %d", len(p.Data))
+	}
+
+	return time.Unix(0, int64(binary.LittleEndian.Uint64(p.Data))).UTC(), nil
+}
+
+// PutTime populates a time in a point, to the nanosecond. This is the
+// point's value; Point.Time remains when the value was taken.
+func (p *Point) PutTime(v time.Time) {
+	p.DataType = PointDataTypeTime
+	p.Data = make([]byte, 8)
+	binary.LittleEndian.PutUint64(p.Data, uint64(v.UnixNano()))
 }
 
 // ValueInt decodes an int value from the point
@@ -404,17 +438,25 @@ func (p Point) Val() float64 {
 }
 
 // Numeric returns true if the point carries a numeric value. Points that hold
-// strings or JSON return false, as does a point with an unknown data type.
+// strings, JSON, or a time return false, as does a point with an unknown data
+// type.
 func (p Point) Numeric() bool {
 	return p.DataType == PointDataTypeFloat || p.DataType == PointDataTypeInt
 }
 
-// Txt returns the string value of the point.
-// Returns "" for non-string types. This is a convenience method that mirrors
+// Txt returns the string value of the point, and a time in RFC 3339 form.
+// Returns "" for numeric types. This is a convenience method that mirrors
 // the old Point.Text field access semantics.
 func (p Point) Txt() string {
-	if p.DataType == PointDataTypeString || p.DataType == PointDataTypeJSON {
+	switch p.DataType {
+	case PointDataTypeString, PointDataTypeJSON:
 		return string(p.Data)
+	case PointDataTypeTime:
+		t, err := p.ValueTime()
+		if err != nil {
+			return ""
+		}
+		return t.Format(time.RFC3339Nano)
 	}
 	return ""
 }

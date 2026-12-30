@@ -155,8 +155,7 @@ func gpsNormalizeLongitude(lon float64) float64 {
 func (gc *GPSClient) runSim(config GPS, src *gpsSource) {
 	sim := newGPSSim(config, rand.New(rand.NewSource(time.Now().UnixNano())))
 
-	conn := &gpsConnState{gc: gc}
-	counters := &gpsCounters{gc: gc}
+	out := newGPSOutput(gc, src)
 
 	gc.log.Printf("%v: simulating GPS from %.5f, %.5f at %v m/s",
 		config.Description, config.SimLatitude, config.SimLongitude,
@@ -165,15 +164,14 @@ func (gc *GPSClient) runSim(config GPS, src *gpsSource) {
 	// publishFix sends a fix and, at the debug level the hardware sources dump
 	// their raw input at, logs the points the simulator generated
 	publishFix := func(fix gpsFix) {
-		pts := gc.publish(fix)
+		out.countRx()
+		pts := out.publish(fix)
 		if src.debugLevel() >= 4 && len(pts) > 0 {
 			gc.log.Printf("%v: generated points:\n%v", config.Description, pts)
 		}
-
-		counters.countRx()
 	}
 
-	conn.set(true)
+	out.setConnected(true)
 
 	// publish the starting position right away rather than making a consumer
 	// wait a full period for the first fix
@@ -193,10 +191,10 @@ func (gc *GPSClient) runSim(config GPS, src *gpsSource) {
 			last = now
 
 		case typ := <-src.reset:
-			counters.handleReset(typ)
+			out.handleReset(typ)
 
 		case <-src.stop:
-			conn.set(false)
+			out.setConnected(false)
 			return
 		}
 	}

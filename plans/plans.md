@@ -35,3 +35,4 @@
 | 2026-12-11-nats-health-and-metrics.md            | **COMPLETE**                                                                            | b643c526      |
 | 2026-12-18-store-size-limit-and-trim.md          | **SUPERSEDED** by 2026-12-23-paced-store-trim.md                                        | 7cfb61b3      |
 | 2026-12-23-paced-store-trim.md                   | **COMPLETE**                                                                            | e4f80e9d      |
+| 2026-12-30-function-node.md                      | **COMPLETE**                                                                            | 08187d96      |
