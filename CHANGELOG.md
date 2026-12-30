@@ -25,6 +25,11 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **GPS nodes store fewer fixes** (incompatible). A fix is stored each 50
+  meters, at each turn, and at least once a minute, so a parked receiver no
+  longer fills the history. Rules and dashboards still see every fix. Turn on
+  **Store every fix** to keep them all. See
+  [Which Fixes Are Stored](docs/user/gps.md#which-fixes-are-stored).
 - **System metrics nodes store the shape of each reading, not one point per
   period** (incompatible). They keep steps, peaks, and valleys, and one point at
   least every 4 minutes. New nodes take a reading every 5 seconds instead of

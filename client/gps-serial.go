@@ -229,12 +229,11 @@ func (a *gpsNMEAAccumulator) applyNoFix(typ string) {
 
 // runSerial reads NMEA sentences from a serial port until stopped
 func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
-	conn := &gpsConnState{gc: gc}
-	counters := &gpsCounters{gc: gc}
+	out := newGPSOutput(gc, src)
 
 	if config.Port == "" {
 		gc.log.Printf("%v: serial port not configured", config.Description)
-		conn.set(false)
+		out.setConnected(false)
 		<-src.stop
 		return
 	}
@@ -242,7 +241,7 @@ func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
 	baud, err := strconv.Atoi(config.Baud)
 	if err != nil {
 		gc.log.Printf("%v: invalid baud %v", config.Description, config.Baud)
-		conn.set(false)
+		out.setConnected(false)
 		<-src.stop
 		return
 	}
@@ -288,7 +287,7 @@ func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
 		port = nil
 		portQuit = nil
 		readerDone = nil
-		conn.set(false)
+		out.setConnected(false)
 	}
 	defer closePort()
 
@@ -327,8 +326,8 @@ func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
 				gc.log.Printf("%v: %v", config.Description, line)
 			}
 
-			counters.countRx()
-			conn.set(true)
+			out.countRx()
+			out.setConnected(true)
 
 			fix, err := acc.add(line)
 			if err != nil {
@@ -336,18 +335,18 @@ func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
 					gc.log.Printf("%v: error parsing %q: %v",
 						config.Description, line, err)
 				}
-				counters.countError()
+				out.countError()
 				continue
 			}
 			if fix != nil {
-				gc.publish(*fix)
+				out.publish(*fix)
 			}
 
 		case err := <-readErrors:
 			if src.debugLevel() >= 2 {
 				gc.log.Printf("%v: read error: %v", config.Description, err)
 			}
-			counters.countError()
+			out.countError()
 
 		case <-readerDone:
 			// the reader hit EOF or a fatal error, usually the receiver being
@@ -375,7 +374,7 @@ func (gc *GPSClient) runSerial(config GPS, src *gpsSource) {
 			}
 
 		case typ := <-src.reset:
-			counters.handleReset(typ)
+			out.handleReset(typ)
 
 		case <-src.stop:
 			return

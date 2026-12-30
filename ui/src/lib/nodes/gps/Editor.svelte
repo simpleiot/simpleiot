@@ -110,6 +110,11 @@
 			<ButtonAction type={PointType.SimReset} value={1} label="Reset location" />
 		</div>
 	{/if}
+	<CheckboxInput type={PointType.RecordAll} label="Store every fix" />
+	{#if !getBool(points, PointType.RecordAll)}
+		<NumberInput type={PointType.RecordDistance} label="Store every (m), 50 if unset" />
+		<NumberInput type={PointType.RecordInterval} label="Store every (s), 60 if unset" />
+	{/if}
 	<NumberInput type={PointType.Debug} label="Debug level (0-9)" />
 	<div class="rule"></div>
 	{#each status as [label, value] (label)}

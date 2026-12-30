@@ -692,6 +692,12 @@ const (
 	PointValueFixQualityManual    = 7
 	PointValueFixQualitySimulated = 8
 
+	// Which GPS fixes are stored: one this far in meters from the last
+	// stored fix, one this many seconds after it, or all of them.
+	PointTypeRecordDistance = "recordDistance"
+	PointTypeRecordInterval = "recordInterval"
+	PointTypeRecordAll      = "recordAll"
+
 	// GPS gpsd source config
 	PointTypeGpsdAddress = "gpsdAddress" // host:port, default localhost:2947
 

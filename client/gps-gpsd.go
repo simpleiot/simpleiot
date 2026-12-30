@@ -285,8 +285,8 @@ func gpsdWatchCommand(device string) ([]byte, error) {
 // runGpsd streams position reports from the gpsd daemon until stopped,
 // reconnecting with a backoff whenever the connection is lost
 func (gc *GPSClient) runGpsd(config GPS, src *gpsSource) {
-	conn := &gpsConnState{gc: gc}
-	counters := &gpsCounters{gc: gc}
+	out := newGPSOutput(gc, src)
+	defer out.finish()
 
 	attempts := 0
 
@@ -297,12 +297,12 @@ func (gc *GPSClient) runGpsd(config GPS, src *gpsSource) {
 		default:
 		}
 
-		stopped, err := gc.gpsdSession(config, src, conn, counters)
+		stopped, err := gc.gpsdSession(config, src, out)
 		if stopped {
 			return
 		}
 
-		conn.set(false)
+		out.setConnected(false)
 
 		if err != nil {
 			gc.log.Printf("%v: gpsd connection to %v ended: %v",
@@ -324,7 +324,7 @@ func (gc *GPSClient) runGpsd(config GPS, src *gpsSource) {
 // when the client is shutting down, and otherwise returns the error that ended
 // the connection so the caller can reconnect.
 func (gc *GPSClient) gpsdSession(config GPS, src *gpsSource,
-	conn *gpsConnState, counters *gpsCounters) (bool, error) {
+	out *gpsOutput) (bool, error) {
 
 	netConn, err := outboundDialer(gpsdDialTimeout).Dial("tcp", config.GpsdAddress)
 	if err != nil {
@@ -365,7 +365,7 @@ func (gc *GPSClient) gpsdSession(config GPS, src *gpsSource,
 				gc.log.Printf("%v: %s", config.Description, msg)
 			}
 
-			counters.countRx()
+			out.countRx()
 
 			if src.debugLevel() >= 2 {
 				gc.logGpsdVersion(config, msg)
@@ -377,13 +377,13 @@ func (gc *GPSClient) gpsdSession(config GPS, src *gpsSource,
 					gc.log.Printf("%v: error decoding gpsd report: %v",
 						config.Description, err)
 				}
-				counters.countError()
+				out.countError()
 				continue
 			}
 
 			if publish {
-				conn.set(true)
-				gc.publish(fix)
+				out.setConnected(true)
+				out.publish(fix)
 
 				if !stale.Stop() {
 					select {
@@ -401,11 +401,11 @@ func (gc *GPSClient) gpsdSession(config GPS, src *gpsSource,
 			// still connected to gpsd, but no position is coming through
 			gc.log.Printf("%v: no gpsd position report in %v",
 				config.Description, gpsdStaleFixDur)
-			conn.set(false)
+			out.setConnected(false)
 			stale.Reset(gpsdStaleFixDur)
 
 		case typ := <-src.reset:
-			counters.handleReset(typ)
+			out.handleReset(typ)
 
 		case <-src.stop:
 			return true, nil

@@ -17,6 +17,16 @@ import (
 // a point, oldest first. typ may name one key, as type.key.
 func storedPoints(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string) []float64 {
 	t.Helper()
+	var ret []float64
+	for _, p := range storedHistory(t, nc, boundary, origin, id, typ) {
+		ret = append(ret, p.Val())
+	}
+	return ret
+}
+
+// storedHistory is storedPoints for the whole points
+func storedHistory(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string) data.Points {
+	t.Helper()
 	js, err := jetstream.New(nc)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +36,7 @@ func storedPoints(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string)
 	if err != nil {
 		return nil
 	}
-	var ret []float64
+	var ret data.Points
 	if !strings.Contains(typ, ".") {
 		typ += ".*"
 	}
@@ -40,7 +50,7 @@ func storedPoints(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ret = append(ret, pts[0].Val())
+		ret = append(ret, pts[0])
 		seq = msg.Sequence + 1
 	}
 }

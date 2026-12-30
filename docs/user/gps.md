@@ -80,6 +80,30 @@ The simulator reports a normal GPS fix rather than marking its data as
 simulated, so rules and dashboards behave exactly as they would with real
 hardware. The node's source setting is what identifies the data as synthetic.
 
+## Which Fixes Are Stored
+
+Every fix is published, so rules and dashboards follow the position live. To
+keep the history small, a fix is stored only when one of these is true:
+
+| Condition                                                  | Setting               |
+| ---------------------------------------------------------- | --------------------- |
+| It is the first fix after the source starts                |                       |
+| The fix type or fix quality changed                        |                       |
+| It is this far from the last stored fix                    | `Store every (m)`, 50 |
+| This much time has passed since the last stored fix        | `Store every (s)`, 60 |
+| The heading changed by 15 degrees at 1 m/s or faster       |                       |
+| The source stops or disconnects, which stores the last fix |                       |
+
+A parked receiver stores one fix a minute. On a straight road, a vehicle stores
+one about every 5 seconds at 10 m/s, and every 2 seconds at 30 m/s.
+
+Lower the distance to follow people or slow equipment, and keep it larger than
+the receiver drifts when parked. **Store every fix** turns this off.
+
+A fix is stored whole, so latitude and longitude always match up. A
+[recording policy](../ref/store.md#recording-policy) does not apply to fixes.
+`rx` and `errorCount` are stored along with a stored fix.
+
 ## Debug Levels
 
 The `Debug level` field controls how much the client logs. Every source logs
@@ -206,7 +230,10 @@ The tag names the database client writes contain dots, as in `node.type` and
 be used directly in a query, as above.
 
 Set **Step** to the GPS update rate, `1s` in the example. A larger step samples
-the track instead of drawing every position.
+the track instead of drawing every position. Stored fixes are
+[unevenly spaced](#which-fixes-are-stored), and Victoria Metrics repeats the
+last one until the next, so the panel shows several points at one position. To
+draw every fix the receiver reported, turn on **Store every fix**.
 
 Then add two transformations:
 
@@ -243,6 +270,8 @@ nodes:
       longitude: -75.52006
       numSat: 11
       period: 1
+      recordDistance: 50
+      recordInterval: 60
       simHeading: 90
       simHeadingRate: 5
       simLatitude: 40.0354
