@@ -9,9 +9,10 @@
 	import ScheduleInput from "#lib/inputs/ScheduleInput.svelte"
 	import SelectInput from "#lib/inputs/SelectInput.svelte"
 	import TextInput from "#lib/inputs/TextInput.svelte"
-	import { pointKeys, pointTypes, type Node } from "#lib/siot/node.ts"
+	import { pointKeys, type Node } from "#lib/siot/node.ts"
 	import { getBool, getText } from "#lib/siot/point.ts"
 	import { PointType, PointValue } from "#lib/siot/schema.ts"
+	import { registry } from "../index.ts"
 	import type { EditorProps } from "../types.ts"
 	import Check from "@lucide/svelte/icons/check"
 
@@ -96,7 +97,7 @@
 				[PointType.Online, "online"],
 				[PointType.Active, "active"],
 			]}
-			extra={target ? pointTypes(target) : []}
+			extra={target ? registry.pointTypes(target) : []}
 		/>
 		<TextInput
 			type={PointType.PointKey}

@@ -16,7 +16,7 @@ const maxScopeDepth = 64
 // It applies checkScope, so a client may write to its own node, to its
 // parent, and to any node below its parent.
 //
-// Rules, signal generators, serial devices, and point links take the target
+// Rules, signal generators, serial devices, and functions take the target
 // from a point, and clients publish on the server's full-access connection,
 // so without this check a user scoped to one group could write any point on
 // any node whose ID they knew. A rule that needs to reach across groups

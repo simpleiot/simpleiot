@@ -4,6 +4,7 @@
 // them. The tree page and store ask the registry and name no types.
 
 import type { Component } from "svelte"
+import { pointTypes, type Node } from "#lib/siot/node.ts"
 import type { EditorProps } from "./types.ts"
 
 export type Icon = Component<{ size?: number | string }>
@@ -32,6 +33,10 @@ export interface NodeTypeDescriptor {
 	// on, when it does: the value itself for a variable, a set request for
 	// an output. A dashboard widget bound to such a node is a control.
 	writeType?: string
+	// pointTypes lists the point types worth picking from a node of this
+	// type, for one whose own settings would hide them; all of its types
+	// otherwise
+	pointTypes?: (node: Node) => string[]
 }
 
 export function defineNodeType(d: NodeTypeDescriptor): NodeTypeDescriptor {
@@ -48,6 +53,8 @@ export interface Registry {
 	hasChildren(type: string): boolean
 	ownerOf(type: string): string | undefined
 	sortKey(type: string): string
+	// pointTypes lists the point types to offer when a node is picked
+	pointTypes(node: Node): string[]
 }
 
 export function createRegistry(descriptors: readonly NodeTypeDescriptor[]): Registry {
@@ -64,6 +71,7 @@ export function createRegistry(descriptors: readonly NodeTypeDescriptor[]): Regi
 		hasChildren: (type) => byType.get(type)?.hasChildren ?? false,
 		ownerOf: (type) => byType.get(type)?.ownedBy,
 		sortKey,
+		pointTypes: (node) => byType.get(node.type)?.pointTypes?.(node) ?? pointTypes(node),
 	}
 }
 

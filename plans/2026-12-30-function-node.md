@@ -549,20 +549,17 @@ therefore cannot be named by these two points.
 
 ## Phase 2: Function client
 
-- [ ] Replace the `pointLink` and `pointLinkInput` schema with `function` in
+- [x] Replace the `pointLink` and `pointLinkInput` schema with `function` in
       `data/schema.go` and `ui/src/lib/siot/schema.ts`, and classify it in
       `data/edge_role.go`.
-- [ ] Remove `ui/src/lib/nodes/pointLink*` and add a minimal
+- [x] Remove `ui/src/lib/nodes/pointLink*` and add a minimal
       `ui/src/lib/nodes/function/` editor in the same commit, since
       `coverage.test.ts` needs an editor for every type in `schema.ts`. Phase 4
       replaces it with the full form.
-- [ ] Replace `client/point-link*.go` and `client/expression.go` with the
+- [x] Replace `client/point-link*.go` and `client/expression.go` with the
       function client: inputs, sets, ages, outputs, times, and `period`.
-- [ ] `refTypes`, including `self`.
-- [ ] Until phase 3, a function ignores a point that another function wrote, as
-      `isFromLink` does for links today, so that two copies cannot form a loop
-      in the meantime.
-- [ ] Port the point link tests that still apply. Add: a set whose keys appear
+- [x] `refTypes`, including `self`.
+- [x] Port the point link tests that still apply. Add: a set whose keys appear
       and become too old, original times on a copy, a setting stored at once, a
       total that continues after a restart, a total set to 0 by someone else, an
       output named after each of the function's own point types, a mirrored
@@ -573,9 +570,8 @@ therefore cannot be named by these two points.
 
 ## Phase 3: Loops
 
-- [ ] Find loops as described, and check again after an edit to any function.
-      Remove the guard from phase 2, so functions can read each other's results.
-- [ ] Tests: A to B to A, a loop through an `inputValue`, two copies in opposite
+- [x] Find loops as described, and check again after an edit to any function.
+- [x] Tests: A to B to A, a loop through an `inputValue`, two copies in opposite
       directions, a loop closed by an edit and one opened by an edit, a chain of
       three without a loop, a set written by one function and a single key of it
       read by another, and a loop through a rule held to the 10 ms limit.

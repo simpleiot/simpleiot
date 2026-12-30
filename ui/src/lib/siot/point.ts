@@ -77,7 +77,7 @@ const keyInt = (key: string) => (isInt(key) ? Number.parseInt(key, 10) : 0)
 // order, for points that hold a list with one entry per key.
 export function getTextArray(points: readonly Point[], type: string): string[] {
 	return points
-		.filter((p) => p.type === type && p.tombstone === 0)
+		.filter((p) => p.type === type && p.tombstone % 2 === 0)
 		.reverse()
 		.sort((a, b) => keyInt(a.key) - keyInt(b.key))
 		.map((p) => p.text)
@@ -147,7 +147,7 @@ export function clearText(points: readonly Point[]): Point[] {
 }
 
 export function filterDeleted(points: readonly Point[]): Point[] {
-	return points.filter((p) => p.tombstone === 0)
+	return points.filter((p) => p.tombstone % 2 === 0)
 }
 
 // compare orders points by type, then key (numerically when both are

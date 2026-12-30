@@ -113,6 +113,9 @@ var primaryTypes = map[string]bool{
 	// a mirrored node is one node reached twice. Two instances would write
 	// the same waveform into one point stream at twice the sample rate.
 	NodeTypeSignalGenerator: true,
+	// A function writes its results to its own points and reads them back, so
+	// two instances would count every total twice.
+	NodeTypeFunction: true,
 	// An MQTT connection subscribes to broker traffic and writes into its
 	// mqttSub nodes, and its topic schema and Sparkplug builders mint node
 	// IDs from an in-memory map. Two instances would double every point
@@ -141,8 +144,6 @@ var treeScopedTypes = map[string]bool{
 	NodeTypeCondition:      true,
 	NodeTypeAction:         true,
 	NodeTypeActionInactive: true,
-	NodeTypePointLink:      true,
-	NodeTypePointLinkInput: true,
 	NodeTypeMsgService:     true,
 	NodeTypeVariable:       true,
 	NodeTypeFile:           true,
@@ -167,7 +168,6 @@ var nodeTypeOwners = map[string]string{
 	NodeTypeCondition:            NodeTypeRule,
 	NodeTypeAction:               NodeTypeRule,
 	NodeTypeActionInactive:       NodeTypeRule,
-	NodeTypePointLinkInput:       NodeTypePointLink,
 	NodeTypeNetworkManagerDevice: NodeTypeNetworkManager,
 	NodeTypeNetworkManagerConn:   NodeTypeNetworkManager,
 	NodeTypeWidget:               NodeTypeDashboard,

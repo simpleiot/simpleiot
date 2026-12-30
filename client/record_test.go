@@ -215,39 +215,10 @@ func TestRecordShutdown(t *testing.T) {
 	}
 }
 
-// A link's copies follow the policy of the destination.
-func TestRecordPointLink(t *testing.T) {
-	r := newLinkRig(t)
-	r.variable("src", r.root.ID)
-	r.variable("dst", r.root.ID)
-	copies := r.watch("dst", "link")
-	sendScopeNode(t, r.nc, client.PointLink{ID: "link", Parent: r.root.ID,
-		NodeID: "src", PointType: "temp", DestNodeID: "dst"})
-	r.waitCopying(copies, "src", "temp", "cpu")
-
-	stored := func(id string) int {
-		return len(storedPoints(t, r.nc, r.root.ID, r.root.ID, id, "temp"))
-	}
-	if stored("dst") == 0 {
-		t.Error("the first copy should be stored without a policy")
-	}
-
-	setPolicy(t, r.nc, "dst", "temp", "none")
-	src, dst := stored("src"), stored("dst")
-	r.send("src", "temp", "cpu", 7)
-	r.expect(copies, "temp", "cpu", 7)
-	if n := stored("dst"); n != dst {
-		t.Error("a copy was stored with policy none")
-	}
-	if n := stored("src"); n != src+1 {
-		t.Error("the source point should be stored")
-	}
-}
-
 // The store turns field mode off when its time has passed, also on a node with
 // no samples, and says so to other clients.
 func TestRecordFieldModeEnds(t *testing.T) {
-	r := newLinkRig(t)
+	r := newFnRig(t)
 	r.variable("v", r.root.ID)
 	off := make(chan float64, 10)
 	sub, err := r.nc.Subscribe("up."+r.root.ID+".v."+data.PointTypeFieldMode+".*", func(msg *nats.Msg) {

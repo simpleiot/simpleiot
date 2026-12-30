@@ -671,14 +671,22 @@ func describeID(id string, w *working) string {
 }
 
 // refTypes are the point types that name another node: a rule's target, a
-// point link's source and destination, a dashboard widget's bindings (one point per prop), and a user's home
-// dashboard. A file writes them as the description of the node they point
-// at, and an export writes them back the same way.
+// function's inputs and outputs (one point per name), a dashboard widget's
+// bindings (one point per prop), and a user's home dashboard. A file writes
+// them as the description of the node they point at, and an export writes them
+// back the same way.
 var refTypes = map[string]bool{
 	data.PointTypeNodeID:        true,
-	data.PointTypeDestNodeID:    true,
+	data.PointTypeInputNode:     true,
+	data.PointTypeOutputNode:    true,
 	data.PointTypeBindNode:      true,
 	data.PointTypeHomeDashboard: true,
+}
+
+// isSelfRef reports whether a reference is the word a function uses for
+// itself, which is never the description of a node
+func isSelfRef(p data.Point) bool {
+	return p.Type == data.PointTypeOutputNode && p.Txt() == data.PointValueSelf
 }
 
 // resolveRefs rewrites reference points, which name the node they point at by
@@ -694,7 +702,7 @@ func resolveRefs(points data.Points, w *working) (data.Points, error) {
 	copy(out, points)
 
 	for i, p := range out {
-		if !refTypes[p.Type] {
+		if !refTypes[p.Type] || isSelfRef(p) {
 			continue
 		}
 

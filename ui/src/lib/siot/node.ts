@@ -42,13 +42,15 @@ export function description(node: Node): string {
 
 // pointTypes lists the types of a node's live points, for choosing one.
 export function pointTypes(node: Node): string[] {
-	return [...new Set(node.points.filter((p) => p.tombstone === 0).map((p) => p.type))].sort()
+	return [...new Set(node.points.filter((p) => p.tombstone % 2 === 0).map((p) => p.type))].sort()
 }
 
 // pointKeys lists the keys a node's live points of one type carry.
 export function pointKeys(node: Node, type: string): string[] {
 	return [
-		...new Set(node.points.filter((p) => p.tombstone === 0 && p.type === type).map((p) => p.key)),
+		...new Set(
+			node.points.filter((p) => p.tombstone % 2 === 0 && p.type === type).map((p) => p.key)
+		),
 	].sort()
 }
 

@@ -36,8 +36,8 @@ func DefaultClients(nc *nats.Conn) (*RunGroup, error) {
 	rc := NewManager(nc, NewRuleClient, nil)
 	g.Add(rc)
 
-	pl := NewManager(nc, NewPointLinkClient, nil)
-	g.Add(pl)
+	fn := NewManager(nc, NewFunctionClient, nil)
+	g.Add(fn)
 
 	db := NewManager(nc, NewDbClient, nil)
 	g.Add(db)

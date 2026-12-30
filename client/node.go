@@ -665,8 +665,8 @@ func NodeWatcher[T any](nc *nats.Conn, id, parent string) (get func() T, stop fu
 // matched by description when a file is applied; a nodeID point, and the other
 // reference points in refTypes, is written as the description of the node it
 // points at. Points that carry no value, points carrying raw bytes, tombstoned
-// points, point origins, and the active state of rules and their conditions
-// and actions are all left out.
+// points, point origins, the active state of rules and their conditions and
+// actions, and the outputs of functions are all left out.
 //
 // Exporting the root node exports what is under it rather than the node
 // itself: the root is the instance rather than configuration, and a file
@@ -1048,6 +1048,7 @@ func exportNodeYAML(nec data.NodeEdgeChildren, descriptions map[string]string, h
 	}
 
 	described := false
+	outputs := functionOutputs(nec.NodeEdge)
 
 	for _, p := range nec.Points {
 		if p.DataType == data.PointDataTypeUnknown && len(p.Data) == 0 {
@@ -1061,7 +1062,12 @@ func exportNodeYAML(nec data.NodeEdgeChildren, descriptions map[string]string, h
 			continue
 		}
 
-		if refTypes[p.Type] {
+		if outputs[p.Type] {
+			// what a function calculated is state as well
+			continue
+		}
+
+		if refTypes[p.Type] && !isSelfRef(p) {
 			if desc, ok := descriptions[p.Txt()]; ok && desc != "" {
 				p.PutString(desc)
 			}

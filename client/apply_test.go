@@ -1,6 +1,7 @@
 package client
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -795,5 +796,63 @@ delete:
 
 	if len(plan.Delete) != 1 || plan.Delete[0].ID != "modbus-id" || plan.Delete[0].Parent != testRoot {
 		t.Errorf("the mirror edge under the root should be deleted, got:\n%v", plan)
+	}
+}
+
+// A function names the nodes of its inputs and outputs by description, and
+// self is the function rather than a node
+func TestApplyFunction(t *testing.T) {
+	plan := planYAML(t, `
+nodes:
+  - function:
+      description: Copy
+      inputNode:
+        temps: Tank level
+      outputNode:
+        temps: Tank level
+        hot: self
+      script: |
+        out.temps = temps
+        out.hot = 1
+  - variable:
+      description: Tank level
+`)
+	noErrors(t, plan)
+
+	var variableID string
+	refs := map[string]string{}
+	for _, s := range plan.Send {
+		if s.Node.Type == data.NodeTypeVariable {
+			variableID = s.Node.ID
+		}
+		for _, p := range s.Node.Points {
+			if refTypes[p.Type] {
+				refs[p.Type+"."+p.Key] = p.Txt()
+			}
+		}
+	}
+	want := map[string]string{"inputNode.temps": variableID, "outputNode.temps": variableID, "outputNode.hot": "self"}
+	if variableID == "" || !reflect.DeepEqual(refs, want) {
+		t.Errorf("got %v, want %v", refs, want)
+	}
+}
+
+// An export has the configuration of a function and not its results
+func TestExportFunction(t *testing.T) {
+	n := data.NodeEdgeChildren{NodeEdge: data.NodeEdge{ID: "f", Type: data.NodeTypeFunction, Points: data.Points{
+		data.NewPointString(data.PointTypeDescription, "0", "Copy"),
+		data.NewPointString(data.PointTypeOutputNode, "hot", "self"),
+		data.NewPointString(data.PointTypeOutputNode, "temps", "v"),
+		data.NewPointFloat("hot", "0", 40),
+		data.NewPointFloat("temps", "cpu", 40),
+	}}}
+	out := exportNodeYAML(n, map[string]string{"f": "Copy", "v": "Tank level", "self": "not this"}, nil)
+	got := map[string]string{}
+	for _, p := range out.Points {
+		got[p.Type+"."+p.Key] = p.Txt()
+	}
+	want := map[string]string{"description.0": "Copy", "outputNode.hot": "self", "outputNode.temps": "Tank level"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

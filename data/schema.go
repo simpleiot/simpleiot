@@ -229,28 +229,44 @@ const (
 	PointTypeMinActive   = "minActive"
 	PointTypeMinInactive = "minInactive"
 
-	// NodeTypePointLink copies points from one node (nodeID, pointType,
-	// pointKey) to another. "link" is a dashboard node type.
-	NodeTypePointLink = "pointLink"
+	// NodeTypeFunction runs a script that sets named outputs from named
+	// inputs. See docs/user/function.md.
+	NodeTypeFunction = "function"
 
-	// PointTypeDestNodeID is the node a point link writes to, and
-	// PointTypeDestPointType and PointTypeDestPointKey rename the copy.
-	PointTypeDestNodeID    = "destNodeID"
-	PointTypeDestPointType = "destPointType"
-	PointTypeDestPointKey  = "destPointKey"
-	// PointTypeSendOnStart has a point link send the source's current
-	// values when it starts, not only new ones.
-	PointTypeSendOnStart = "sendOnStart"
+	PointTypeScript = "script"
+	// PointTypeMinInterval is the shortest time in seconds between two runs.
+	// PointTypePeriod also runs the script when nothing changes.
+	PointTypeMinInterval = "minInterval"
 
-	// PointTypeExpression has a point link write a value calculated from
-	// its pointLinkInput child nodes, at most once each
-	// PointTypeMinInterval seconds. An input names a point (name, nodeID,
-	// pointType, pointKey), and its value may be PointTypeMaxAge seconds
-	// old.
-	PointTypeExpression    = "expression"
-	PointTypeMinInterval   = "minInterval"
-	NodeTypePointLinkInput = "pointLinkInput"
-	PointTypeMaxAge        = "maxAge"
+	// The points of an input are keyed by its name in the script. It is
+	// either read from a node, or a value entered on the function.
+	PointTypeInputNode = "inputNode"
+	PointTypeInputType = "inputType"
+	// PointTypeInputKey is PointValueAllKeys for a set with every key
+	PointTypeInputKey      = "inputKey"
+	PointTypeInputMaxAge   = "inputMaxAge"
+	PointTypeInputOptional = "inputOptional"
+	PointTypeInputValue    = "inputValue"
+
+	// The points of an output are keyed by its name in the script, which is
+	// also the type of the point that holds it on the function.
+	// PointTypeOutputNode is PointValueSelf, or a node to send it to as well.
+	// PointTypeUnits is keyed the same way.
+	PointTypeOutputNode    = "outputNode"
+	PointTypeOutputType    = "outputType"
+	PointTypeOutputKey     = "outputKey"
+	PointTypeOutputInitial = "outputInitial"
+	// PointTypeOutputSetting sends an output as a setting, which is always
+	// stored, rather than as a sample
+	PointTypeOutputSetting = "outputSetting"
+	// PointTypeOutputRepeat sends an output on every run, changed or not
+	PointTypeOutputRepeat = "outputRepeat"
+	// PointTypeOutputTime marks an output that holds a time, stored as an
+	// integer in nanoseconds since 1970
+	PointTypeOutputTime = "outputTime"
+
+	PointValueSelf    = "self"
+	PointValueAllKeys = "*"
 
 	// PointTypeRecordPolicy sets which points of a node, and of the nodes
 	// below it, the store keeps. The key is the point type it applies to;

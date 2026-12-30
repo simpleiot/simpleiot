@@ -62,22 +62,33 @@ const (
 // failure is quiet enough to be worth closing rather than documenting.
 //
 // A collision renames rather than drops the sample; see promRename.
-var promReservedTypes = map[string]bool{
-	// Metrics config fields
+var promReservedTypes = func() map[string]bool {
+	ret := map[string]bool{
+		// Metrics config fields
+		data.PointTypeDescription:  true,
+		data.PointTypeType:         true,
+		data.PointTypeName:         true,
+		data.PointTypePeriod:       true,
+		data.PointTypeURI:          true,
+		data.PointTypePrefix:       true,
+		data.PointTypeCounterDelta: true,
+		data.PointTypeMaxSeries:    true,
+	}
+	for typ := range nodeReservedTypes {
+		ret[typ] = true
+	}
+	return ret
+}()
+
+// nodeReservedTypes are the point types that the store, the manager, and the UI
+// give a meaning to on every node, so a client that takes point types from
+// elsewhere cannot use them
+var nodeReservedTypes = map[string]bool{
 	data.PointTypeDescription:     true,
-	data.PointTypeType:            true,
-	data.PointTypeName:            true,
-	data.PointTypePeriod:          true,
-	data.PointTypeURI:             true,
-	data.PointTypePrefix:          true,
-	data.PointTypeCounterDelta:    true,
-	data.PointTypeMaxSeries:       true,
 	data.PointTypeRecordPolicy:    true,
 	data.PointTypeRecordPeriod:    true,
 	data.PointTypeRecordMinChange: true,
 	data.PointTypeFieldMode:       true,
-
-	// node level points the manager and the UI depend on
 	data.PointTypeTag:             true,
 	data.PointTypeDisabled:        true,
 	data.PointTypeError:           true,
@@ -87,6 +98,7 @@ var promReservedTypes = map[string]bool{
 	data.PointTypeDebug:           true,
 	data.PointTypeLog:             true,
 	data.PointTypeNodeType:        true,
+	data.PointTypeTombstone:       true,
 }
 
 // checkPromDefaults publishes the scrape defaults to the node so they are
