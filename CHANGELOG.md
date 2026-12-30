@@ -11,6 +11,20 @@ For more details or to discuss releases, please visit the
 
 ## [Unreleased]
 
+### Added
+
+- **A point link node copies points from one node to another**, such as
+  temperatures from a metrics node to an MCU. It can copy chosen keys, rename
+  them, and send the current values when it starts. See
+  [Point Link](docs/user/point-link.md).
+
+### Changed
+
+- **Points of nodes under a serial node are no longer sent to the MCU**
+  (incompatible). They also no longer affect the serial link's own settings. Use
+  a [point link](docs/user/point-link.md) to send another node's points to an
+  MCU.
+
 ## [0.38.2] - 2026-12-28
 
 ### Fixed

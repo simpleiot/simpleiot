@@ -66,6 +66,7 @@ as a point nothing reads.
 | `serialDev`                                     | `docs/user/mcu.md`                   |
 | `shelly`, `shellyIo`                            | `docs/user/shelly.md`                |
 | `signalGenerator`                               | `docs/user/signal-generator.md`      |
+| `pointLink`                                     | `docs/user/point-link.md`            |
 | `sync`                                          | `docs/user/sync.md`                  |
 | `update`                                        | `docs/user/update.md`                |
 

@@ -671,11 +671,12 @@ func describeID(id string, w *working) string {
 }
 
 // refTypes are the point types that name another node: a rule's target, a
-// dashboard widget's bindings (one point per prop), and a user's home
+// point link's source and destination, a dashboard widget's bindings (one point per prop), and a user's home
 // dashboard. A file writes them as the description of the node they point
 // at, and an export writes them back the same way.
 var refTypes = map[string]bool{
 	data.PointTypeNodeID:        true,
+	data.PointTypeDestNodeID:    true,
 	data.PointTypeBindNode:      true,
 	data.PointTypeHomeDashboard: true,
 }

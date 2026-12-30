@@ -288,10 +288,10 @@ builds from the topics it sees.
 
 The rest take their meaning from where they sit, so several instances are
 meaningful and each one runs a client: `device`, `user`, `group`, `rule`,
-`condition`, `action`, `actionInactive`, `variable`, `db`, `msgService`, and
-`file`. A `db` client records the subtree under its parent and a `msgService`
-client sees notifications raised under its parent, so mirroring one into a
-second group gives a second client doing a different and correct job.
+`condition`, `action`, `actionInactive`, `pointLink`, `variable`, `db`,
+`msgService`, and `file`. A `db` client records the subtree under its parent and
+a `msgService` client sees notifications raised under its parent, so mirroring
+one into a second group gives a second client doing a different and correct job.
 
 A custom node type the system does not know carries no role and behaves as node
 types always have.

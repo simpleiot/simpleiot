@@ -978,6 +978,14 @@ exitSerialClient:
 			sd.publishReadResults(points, adminPoints)
 
 		case pts := <-sd.newPoints:
+			if pts.ID != sd.config.ID {
+				// Points of every node below this one arrive here as
+				// well. They configure those nodes, not the serial
+				// link, and are not for the MCU.
+				sd.mergeChildPoints(pts)
+				break
+			}
+
 			op := false
 			updateNatsSubjects := false
 			fwPathChanged := false
@@ -1195,6 +1203,9 @@ exitSerialClient:
 			}
 
 		case pts := <-sd.newEdgePoints:
+			if pts.ID != sd.config.ID && !sd.holdsChild(pts.ID) {
+				break
+			}
 			err := data.MergeEdgePoints(pts.ID, pts.Parent, pts.Points, &sd.config)
 			if err != nil {
 				log.Println("error merging new points:", err)
@@ -1229,6 +1240,28 @@ exitSerialClient:
 
 	return nil
 
+}
+
+// holdsChild reports whether a node is one of the child nodes the client
+// keeps in its configuration, which are its files.
+func (sd *SerialDevClient) holdsChild(id string) bool {
+	for _, f := range sd.config.Files {
+		if f.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeChildPoints merges points of a node below this one into the
+// configuration, if the client keeps that node.
+func (sd *SerialDevClient) mergeChildPoints(pts NewPoints) {
+	if !sd.holdsChild(pts.ID) {
+		return
+	}
+	if err := data.MergePoints(pts.ID, pts.Points, &sd.config); err != nil {
+		log.Println("error merging new points:", err)
+	}
 }
 
 // Stop sends a signal to the Run function to exit

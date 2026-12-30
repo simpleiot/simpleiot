@@ -229,6 +229,19 @@ const (
 	PointTypeMinActive   = "minActive"
 	PointTypeMinInactive = "minInactive"
 
+	// NodeTypePointLink copies points from one node (nodeID, pointType,
+	// pointKey) to another. "link" is a dashboard node type.
+	NodeTypePointLink = "pointLink"
+
+	// PointTypeDestNodeID is the node a point link writes to, and
+	// PointTypeDestPointType and PointTypeDestPointKey rename the copy.
+	PointTypeDestNodeID    = "destNodeID"
+	PointTypeDestPointType = "destPointType"
+	PointTypeDestPointKey  = "destPointKey"
+	// PointTypeSendOnStart has a point link send the source's current
+	// values when it starts, not only new ones.
+	PointTypeSendOnStart = "sendOnStart"
+
 	NodeTypeAction         = "action"
 	NodeTypeActionInactive = "actionInactive"
 

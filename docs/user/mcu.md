@@ -23,6 +23,17 @@ as a download option.
 
 ![serial node with a file to download](images/serial-fw-update.png)
 
+## Sending points from other nodes
+
+The MCU receives the points other nodes write to its serial node. To send it a
+reading from elsewhere in the tree, such as a temperature, use a
+[point link](point-link.md) with the serial node as the destination. When **Sync
+parent** is on, the MCU exchanges points with the serial node's parent, so make
+the parent the destination.
+
+Points of nodes placed or mirrored under the serial node are not sent to the
+MCU.
+
 ## Protocols
 
 The serial client speaks two wire protocols, selected with the **Protocol**

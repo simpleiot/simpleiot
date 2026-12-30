@@ -141,6 +141,7 @@ var treeScopedTypes = map[string]bool{
 	NodeTypeCondition:      true,
 	NodeTypeAction:         true,
 	NodeTypeActionInactive: true,
+	NodeTypePointLink:      true,
 	NodeTypeMsgService:     true,
 	NodeTypeVariable:       true,
 	NodeTypeFile:           true,
