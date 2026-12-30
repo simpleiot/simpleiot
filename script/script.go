@@ -29,7 +29,7 @@ const (
 	// maxSteps bounds how many operations one run may take, and maxTime
 	// how long
 	maxSteps = 1_000_000
-	maxTime  = time.Second
+	maxTime  = 3 * time.Second
 
 	// cancelGrace is how long a cancelled run gets to report where it was
 	cancelGrace = 100 * time.Millisecond

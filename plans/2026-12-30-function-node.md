@@ -446,7 +446,7 @@ It adds about 1.2 MB to the 33.5 MB stripped ARM binary, a third of which is the
 time zone data.
 
 **Limits.** Scripts run on Google's interpreter, in a goroutine of the server. A
-run may take 1,000,000 steps (`Thread.SetMaxExecutionSteps`) and one second, and
+run may take 1,000,000 steps (`Thread.SetMaxExecutionSteps`) and three seconds, and
 a script may be 32 KB long. A script can only be cancelled between two
 operations. One long operation is left to finish in the background while the
 function reports the time limit, and the script does not run again until it has.

@@ -73,7 +73,7 @@ unsafe.
 Scripts are written in
 [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md), a
 small language that looks like Python. It has `if`, `for`, and `def`, and cannot
-use files or the network. A run may take one second.
+use files or the network. [Limits](#limits-and-errors) keep a run short.
 
 | Name                  | Gives                                                 |
 | --------------------- | ----------------------------------------------------- |
@@ -175,6 +175,31 @@ if out.last_time != None and t > out.last_time:
 out.last_count = count
 out.last_time  = t
 ```
+
+### Limits and errors
+
+| Limit         | Value     |
+| ------------- | --------- |
+| Script length | 32 KB     |
+| Steps per run | 1,000,000 |
+| Time per run  | 3 seconds |
+
+A step is one operation of the script, so a formula takes a few and a loop over
+a large set takes more.
+
+A run succeeds or fails as a whole. When it reaches a limit, or stops for any
+other reason such as an input that is missing or a mistake in the script:
+
+- The node turns red and shows the reason, with the line of the script where
+  there is one. The reason is also the function's `error` point, so a rule can
+  act on it.
+- No output is sent. Every output keeps its last value and time.
+- The function stays on. It runs again at the next input change or period, and
+  the error clears when a run succeeds. `dt` is 0 for that run, so the time
+  spent stopped is not counted.
+
+A script that is too long, or that has a mistake found before it runs, does not
+run until it is edited.
 
 ## What a function can reach
 
