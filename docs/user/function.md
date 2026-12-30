@@ -44,7 +44,6 @@ Other settings:
 | Initial value         | what the script reads from an output before it is first set                                               |
 | Store every change    | send the output as a setting, which a [recording policy](../ref/store.md#recording-policy) does not limit |
 | Send on every run     | send the output even when it has not changed                                                              |
-| Holds a time          | the output is a [time](#time) rather than a number or text                                                |
 
 When something is wrong, nothing is sent and the function shows the reason, with
 the line of the script.
@@ -85,6 +84,7 @@ use files or the network. [Limits](#limits-and-errors) keep a run short.
 | `time_of("a")`        | the timestamp of an input                             |
 | `since(t)`            | how long ago a time was                               |
 | `clamp(x, low, high)` | `x`, kept between two limits                          |
+| `held`, `rising`, ... | timers, edges, and counts; see [Memory](#memory)      |
 | `avg`, `sum`, `round` | the average or sum of values, and a rounded number    |
 | `min`, `max`, `abs`   | as in Python                                          |
 | `pick(set, "a", "b")` | the set with only these keys                          |
@@ -136,7 +136,31 @@ After a restart, the function continues from the last value that was stored:
 - Do not use **average per period** or **store none** for an output used as
   memory.
 - Turn on **Store every change** for an output that is compared with the last
-  run, such as whether an alarm condition was already present.
+  run.
+
+Four functions keep their own memory, for the common cases:
+
+| Function                          | Gives                                                   |
+| --------------------------------- | ------------------------------------------------------- |
+| `held("name", x, duration)`       | true once `x` has been on that long without a break     |
+| `rising("name", x)`               | true in the run where `x` turns on                      |
+| `falling("name", x)`              | true in the run where `x` turns off                     |
+| `counter("name", x, reset=False)` | how many times `x` has turned on; 0 while `reset` is on |
+
+```python
+out.alarm = held("too_hot", temp > 80, 5 * time.minute)
+
+if rising("door", door_open):
+    out.opened = now
+```
+
+The name is where the function keeps what it remembers, so each call has its
+own. That memory is stored on every change, so after a restart a timer goes by
+when its condition started and a counter does not count again. `held` needs a
+**Period**, so that the script runs when the time is up.
+
+A name has letters, digits, `_`, and `-`. It can be put together in a loop, such
+as `held("hot_" + k, v > 80, time.minute)` for each key of a set.
 
 ### Time
 
@@ -150,13 +174,12 @@ if since(time_of("temp")) > 5 * time.minute:
 An input's time comes from the clock of the device that measured it. **Oldest
 value** counts from when the value arrived instead.
 
-To remember a time, turn on **Holds a time** for an output:
+To remember a time, assign it to an output. It is stored as a time, to the
+nanosecond, and shown as a date:
 
 ```python
-if heating and not out.heating:
+if rising("heating", heating):
     out.on_since = now
-out.heating = heating
-out.alarm   = heating and since(out.on_since) > 10 * time.minute
 ```
 
 `now` is in UTC. This uses a lower limit at night in local time, with `zone` as
@@ -239,9 +262,9 @@ description, and `outputNode` is `self` for an output that stays on the
 function. The types default to `value` and the keys to `0`.
 
 This is a complete cooling controller. It sets a fan from the hottest recent
-temperature and counts the hours it runs. It runs the fan at full speed when
-there is no recent temperature, and raises an alarm when that, or a zone more
-than 5 degrees above the target, has lasted 5 minutes:
+temperature, and counts the hours it runs and how often it starts. It runs the
+fan at full speed when there is no recent temperature, and raises an alarm when
+that, or a zone more than 5 degrees above the target, has lasted 5 minutes:
 
 ```yaml
 nodes:
@@ -265,19 +288,13 @@ nodes:
         runtime: self # stays on this function, and is read back as memory
         fan: EC # kept here, and also sent to the EC node
         temps: EC # kept here, and also sent to the EC node
-        over: self # stays on this function; the script compares it with the last run
-        over_since: self # stays on this function, and is read back as memory
+        starts: self # stays on this function
         alarm: self # stays on this function, for a rule to act on
       outputType:
         fan: fanSpeed # the point type to write on EC
         temps: temp # the point type to write on EC, with the same keys
       outputInitial:
         runtime: 0 # value before the first run
-      outputTime:
-        over_since: 1 # holds a time, not a number
-      outputSetting:
-        over: 1 # stored on every change, so a restart reads the right value
-        over_since: 1 # the same
       outputRepeat:
         fan: 1 # sent on every run, so the MCU has it again after it restarts
       units:
@@ -304,16 +321,13 @@ nodes:
 
         out.temps = temps
 
-        if out.fan > 20:
+        running = out.fan > 20
+        if running:
             out.runtime += dt / 3600     # hours
+        out.starts = counter("starts", running)
 
         # an alarm after 5 minutes without data, or too far above the target
-        over = not fresh or too_hot
-        if over and not out.over:
-            out.over_since = now
-
-        out.over  = over
-        out.alarm = over and since(out.over_since) > 5 * time.minute
+        out.alarm = held("over", not fresh or too_hot, 5 * time.minute)
 ```
 
 The script checks the age of each temperature itself, so it keeps running and

@@ -26,9 +26,10 @@ node, as points.
 
 A cooling controller reads every temperature of a metrics node. It works out the
 hottest, sets a fan on an MCU, passes the temperatures on, and counts how long
-the fan has run above its minimum. It ignores old temperatures, and runs the fan
-at full speed when there are no recent ones. It raises an alarm when either that
-or a zone more than 5 degrees above the target has lasted 5 minutes.
+the fan has run above its minimum and how often it has started. It ignores old
+temperatures, and runs the fan at full speed when there are no recent ones. It
+raises an alarm when either that or a zone more than 5 degrees above the target
+has lasted 5 minutes.
 
 ```yaml
 - function:
@@ -51,19 +52,13 @@ or a zone more than 5 degrees above the target has lasted 5 minutes.
       runtime: self # stays on this function, and is read back as memory
       fan: EC # kept here, and also sent to the EC node
       temps: EC # kept here, and also sent to the EC node
-      over: self # stays on this function; the script compares it with the last run
-      over_since: self # stays on this function, and is read back as memory
+      starts: self # stays on this function
       alarm: self # stays on this function, for a rule to act on
     outputType:
       fan: fanSpeed # the point type to write on EC
       temps: temp # the point type to write on EC, with the same keys
     outputInitial:
       runtime: 0 # value before the first run
-    outputTime:
-      over_since: 1 # holds a time, not a number
-    outputSetting:
-      over: 1 # stored on every change, so a restart reads the right value
-      over_since: 1 # the same
     outputRepeat:
       fan: 1 # sent on every run, so the MCU has it again after it restarts
     units:
@@ -90,16 +85,13 @@ or a zone more than 5 degrees above the target has lasted 5 minutes.
 
       out.temps = temps
 
-      if out.fan > 20:
+      running = out.fan > 20
+      if running:
           out.runtime += dt / 3600     # hours
+      out.starts = counter("starts", running)
 
       # an alarm after 5 minutes without data, or too far above the target
-      over = not fresh or too_hot
-      if over and not out.over:
-          out.over_since = now
-
-      out.over  = over
-      out.alarm = over and since(out.over_since) > 5 * time.minute
+      out.alarm = held("over", not fresh or too_hot, 5 * time.minute)
 ```
 
 Each entry under `inputNode`, `inputType`, and so on is one ordinary point: the
@@ -122,15 +114,14 @@ is text or a number. There is no JSON.
 
 ### The outputs
 
-| Output       | `outputNode` | Point on the function          | Also sent to                 |
-| ------------ | ------------ | ------------------------------ | ---------------------------- |
-| `hottest`    | `self`       | `hottest` / `0`                |                              |
-| `runtime`    | `self`       | `runtime` / `0`                |                              |
-| `fan`        | EC           | `fan` / `0`                    | `fanSpeed` / `0` on EC       |
-| `temps`      | EC           | `temps` / `cpu`, `gpu`, `soc0` | `temp` / the same keys on EC |
-| `over`       | `self`       | `over` / `0`                   |                              |
-| `over_since` | `self`       | `over_since` / `0`, a time     |                              |
-| `alarm`      | `self`       | `alarm` / `0`                  |                              |
+| Output    | `outputNode` | Point on the function          | Also sent to                 |
+| --------- | ------------ | ------------------------------ | ---------------------------- |
+| `hottest` | `self`       | `hottest` / `0`                |                              |
+| `runtime` | `self`       | `runtime` / `0`                |                              |
+| `fan`     | EC           | `fan` / `0`                    | `fanSpeed` / `0` on EC       |
+| `temps`   | EC           | `temps` / `cpu`, `gpu`, `soc0` | `temp` / the same keys on EC |
+| `starts`  | `self`       | `starts` / `0`                 |                              |
+| `alarm`   | `self`       | `alarm` / `0`                  |                              |
 
 - Every output is a point on the function, named after the output. Dashboards,
   rules, and other functions can read it there.
@@ -149,11 +140,10 @@ is text or a number. There is no JSON.
 | `out.hottest = hottest`                            | Sets an output. With no recent values it is not assigned, so it keeps its old value and time.                           |
 | `out.fan = 100`                                    | What to do without data.                                                                                                |
 | `out.temps = temps`                                | Copies every key, including ones that appear later. Only keys that changed are sent, so an old value is not sent again. |
-| `if out.fan > 20:`                                 | Reads back an output, here the value set earlier in this run.                                                           |
+| `running = out.fan > 20`                           | Reads back an output, here the value set earlier in this run.                                                           |
 | `out.runtime += dt / 3600`                         | Adds to the value from the last run, so the output is also memory.                                                      |
-| `if over and not out.over:`                        | True only on the run where the trouble starts, since `out.over` still has the last run's value.                         |
-| `out.over_since = now`                             | Keeps the time that happened.                                                                                           |
-| `since(out.over_since) > 5 * time.minute`          | Compares how long ago that was with a duration.                                                                         |
+| `counter("starts", running)`                       | Counts the runs where `running` turns on. `"starts"` names where the count is kept.                                     |
+| `held("over", ..., 5 * time.minute)`               | True once the condition has been on for 5 minutes without a break. It remembers when the condition started.             |
 
 `dt` is the number of seconds since the last run, and `now` is the time this run
 started. `period: 5` runs the script every 5 s even when no temperature changes,
@@ -180,21 +170,20 @@ The alarm depends on what came before, so this is one sequence with a `target`
 of 70, starting with no stored outputs. The metrics node stops after the first
 line and comes back at the end:
 
-| Time     | Age of `temps` | `hottest` | `fan` | `over` | `over_since` | `alarm` |
-| -------- | -------------- | --------- | ----- | ------ | ------------ | ------- |
-| 08:00:00 | 0 s            | 72        | 28    | 0      |              | 0       |
-| 08:00:30 | 30 s           | 72        | 28    | 0      |              | 0       |
-| 08:00:35 | 35 s           | 72        | 100   | 1      | 08:00:35     | 0       |
-| 08:05:35 | 335 s          | 72        | 100   | 1      | 08:00:35     | 0       |
-| 08:05:40 | 340 s          | 72        | 100   | 1      | 08:00:35     | 1       |
-| 08:05:45 | 0 s            | 72        | 28    | 0      | 08:00:35     | 0       |
+| Time     | Age of `temps` | `hottest` | `fan` | `held` remembers | `alarm` |
+| -------- | -------------- | --------- | ----- | ---------------- | ------- |
+| 08:00:00 | 0 s            | 72        | 28    |                  | 0       |
+| 08:00:30 | 30 s           | 72        | 28    |                  | 0       |
+| 08:00:35 | 35 s           | 72        | 100   | 08:00:35         | 0       |
+| 08:05:30 | 330 s          | 72        | 100   | 08:00:35         | 0       |
+| 08:05:35 | 335 s          | 72        | 100   | 08:00:35         | 1       |
+| 08:05:40 | 0 s            | 72        | 28    |                  | 0       |
 
-At 08:05:35 it has been exactly 5 minutes, which is not yet more than 5. A zone
+At 08:05:35 the condition has lasted 5 minutes, so the alarm turns on. A zone
 that is too hot raises the alarm in the same way. Time spent switched off counts
-too: if `over` was set before a restart and still is after it, the alarm goes by
-the original time. That is why `over` and `over_since` are settings: stored as
-samples, they could be minutes old after a restart and belong to an earlier
-alarm.
+too: what `held` remembers is stored on every change, so if the condition was on
+before a restart and still is after it, the alarm goes by the original time.
+`starts` is 1 throughout, since the fan never drops to its minimum.
 
 `hottest` stays at 72 while there is no data, since the script does not assign
 it then. Its time shows how old it is.
@@ -276,7 +265,6 @@ these, so the two are not confused.
 | `outputInitial` | output | value before the first run                         | `None`               |
 | `outputSetting` | output | send as a setting, so that every change is stored  | a sample             |
 | `outputRepeat`  | output | send on every run that assigns it, changed or not  | only when it changes |
-| `outputTime`    | output | the output holds a time                            | a number or text     |
 | `units`         | output | units                                              |                      |
 
 An input is declared by `inputNode` or `inputValue`, and an output by
@@ -357,10 +345,11 @@ documentation has to say:
   a crash loses the rest. Give an important one a shorter period.
 - **Average per period** stores averages, and **store none** stores nothing.
   Neither suits an output used as memory.
-- An output that the script compares with the last run, such as `over`, and one
-  that goes with it, such as `over_since`, should be settings (`outputSetting`).
-  Stored as samples, they can be out of date after a restart and out of step
-  with each other, and the script then acts on a change that did not happen.
+- An output that the script compares with the last run should be a setting
+  (`outputSetting`). Stored as a sample, it can be out of date after a restart,
+  and the script then acts on a change that did not happen. `held`, `rising`,
+  `falling`, and `counter` cover the common cases and store their own memory
+  this way.
 
 ### Time
 
@@ -389,14 +378,13 @@ plain number is an error, so units are not mixed up by accident.
   `inputMaxAge` counts from when the value arrived, so it does not have this
   limit.
 
-**Keeping a time between runs.** An output with `outputTime` set holds a time.
-It is stored as an integer point in nanoseconds since 1970, so nothing is lost,
-and reading it gives a time again. The UI shows it as a date. Assigning a time
-to any other output is an error, as is a number to this one.
+**Keeping a time between runs.** A time assigned to an output is stored as a
+time point (`PointDataTypeTime`), in nanoseconds since 1970, so nothing is lost,
+and reading it gives a time again. The UI shows it as a date. This replaced an
+`outputTime` setting that marked such an output, which the first version had.
 
 `dt` is the time between runs, not between samples, so a rate has to use the
-input's own time. Flow in units per minute from a counter, with `last_time`
-marked as a time:
+input's own time. Flow in units per minute from a counter:
 
 ```python
 t = time_of("count")
@@ -434,8 +422,18 @@ A script cannot set the timestamp of an output; see
 
 Scripts are [Starlark](https://github.com/google/starlark-go), a small Python
 dialect. It has no access to files or the network. We add `out`, `dt`, `now`,
-`time_of`, `since`, `clamp`, `sum`, `avg`, `round`, `pick`, and the `math` and
-`time` modules that come with it. `load` is not available.
+`time_of`, `since`, `clamp`, `sum`, `avg`, `round`, `pick`, `held`, `rising`,
+`falling`, `counter`, and the `math` and `time` modules that come with it.
+`load` is not available.
+
+**Functions with memory.** `held(name, x, duration)`, `rising(name, x)`,
+`falling(name, x)`, and `counter(name, x, reset=False)` are the on-delay timer,
+edge triggers, and up counter of IEC 61131-3, an idea taken from
+[nautilus](https://github.com/joyautomation/nautilus). Each call names where its
+memory is kept: a `functionState` point on the function with that name as the
+key, written as a setting so a restart continues from it. A name may be used
+once in a run. A counter also keeps the input it last saw, under the name with
+`/in` added.
 
 Scripts are compiled with the `TopLevelControl` and `GlobalReassign` options,
 which are off by default. With them, `if` and `for` work outside a helper
@@ -446,8 +444,8 @@ It adds about 1.2 MB to the 33.5 MB stripped ARM binary, a third of which is the
 time zone data.
 
 **Limits.** Scripts run on Google's interpreter, in a goroutine of the server. A
-run may take 1,000,000 steps (`Thread.SetMaxExecutionSteps`) and three seconds, and
-a script may be 32 KB long. A script can only be cancelled between two
+run may take 1,000,000 steps (`Thread.SetMaxExecutionSteps`) and three seconds,
+and a script may be 32 KB long. A script can only be cancelled between two
 operations. One long operation is left to finish in the background while the
 function reports the time limit, and the script does not run again until it has.
 

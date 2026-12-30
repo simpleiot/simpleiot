@@ -46,13 +46,11 @@ var fileOptions = &syntax.FileOptions{
 // Output is an output a script can assign
 type Output struct {
 	Name string
-	// Time marks an output that holds a time, in place of a number or text
-	Time bool
 }
 
 // Input is the value of an input for one run
 type Input struct {
-	// Value is a float64, a string, or a *Set; nil is None
+	// Value is a float64, a string, a time.Time, or a *Set; nil is None
 	Value any
 	// Time is when a single value was measured
 	Time time.Time
@@ -65,9 +63,12 @@ type Run struct {
 	Dt     float64
 	Inputs map[string]Input
 	// Outputs are the current values of the outputs: a float64, a string, a
-	// *Set, or a time.Time for one that holds a time. One without a value
-	// reads as None.
+	// time.Time, or a *Set. One without a value reads as None.
 	Outputs map[string]any
+	// State is what held, rising, falling, and counter remember between
+	// runs, by the name each was called with: a float64 or a time.Time. A
+	// run that succeeds updates it, and one that fails leaves it as it was.
+	State map[string]any
 	// Print receives what the script prints
 	Print func(string)
 }
@@ -219,7 +220,7 @@ func (p *Program) checkOutputs(f *syntax.File) error {
 }
 
 // Run runs the script and returns the outputs it assigned: each a float64, a
-// string, a *Set, or a time.Time for an output that holds a time. After an
+// string, a time.Time, or a *Set. After an
 // error nothing is returned.
 //
 // The script runs in its own goroutine, and Run returns after maxTime at the
@@ -243,8 +244,9 @@ func (p *Program) Run(r Run) (map[string]any, error) {
 	sktime.SetNow(thread, func() (time.Time, error) { return r.Now.UTC(), nil })
 
 	type result struct {
-		out map[string]any
-		err error
+		out   map[string]any
+		state map[string]any
+		err   error
 	}
 	done := make(chan result, 1)
 
@@ -252,19 +254,31 @@ func (p *Program) Run(r Run) (map[string]any, error) {
 		var res result
 		defer func() {
 			if e := recover(); e != nil {
-				res = result{nil, fmt.Errorf("internal error: %v", e)}
+				res = result{err: fmt.Errorf("internal error: %v", e)}
 			}
 			p.busy.Store(false)
 			done <- res
 		}()
-		res.out, res.err = p.exec(thread, r)
+		res.out, res.state, res.err = p.exec(thread, r)
 	}()
+
+	// the state is copied back here rather than by the script's goroutine,
+	// which may still be running after the time limit
+	finish := func(res result) (map[string]any, error) {
+		if res.err == nil && r.State != nil {
+			clear(r.State)
+			for k, v := range res.state {
+				r.State[k] = v
+			}
+		}
+		return res.out, res.err
+	}
 
 	limit := time.NewTimer(maxTime)
 	defer limit.Stop()
 	select {
 	case res := <-done:
-		return res.out, res.err
+		return finish(res)
 	case <-limit.C:
 	}
 
@@ -272,18 +286,18 @@ func (p *Program) Run(r Run) (map[string]any, error) {
 	limit.Reset(cancelGrace)
 	select {
 	case res := <-done:
-		return res.out, res.err
+		return finish(res)
 	case <-limit.C:
 		return nil, fmt.Errorf("the script ran longer than %v", maxTime)
 	}
 }
 
-func (p *Program) exec(thread *starlark.Thread, r Run) (map[string]any, error) {
+func (p *Program) exec(thread *starlark.Thread, r Run) (out, state map[string]any, err error) {
 	o := &outputs{decl: p.outputs, current: map[string]starlark.Value{}, set: map[string]any{}}
 	for n := range p.outputs {
 		v, err := toStarlark(r.Outputs[n])
 		if err != nil {
-			return nil, fmt.Errorf("output %v: %w", n, err)
+			return nil, nil, fmt.Errorf("output %v: %w", n, err)
 		}
 		o.current[n] = v
 	}
@@ -301,16 +315,20 @@ func (p *Program) exec(thread *starlark.Thread, r Run) (map[string]any, error) {
 	for n := range p.inputs {
 		v, err := toStarlark(r.Inputs[n].Value)
 		if err != nil {
-			return nil, fmt.Errorf("input %v: %w", n, err)
+			return nil, nil, fmt.Errorf("input %v: %w", n, err)
 		}
 		env[n] = v
 	}
-	thread.SetLocal(runKey, &runInfo{p, r})
+	i := &runInfo{prog: p, run: r, state: map[string]any{}, used: map[string]bool{}}
+	for k, v := range r.State {
+		i.state[k] = v
+	}
+	thread.SetLocal(runKey, i)
 
 	if _, err := p.prog.Init(thread, env); err != nil {
-		return nil, scriptError(err)
+		return nil, nil, scriptError(err)
 	}
-	return o.set, nil
+	return o.set, i.state, nil
 }
 
 // scriptError words an error of the interpreter with the line it is about

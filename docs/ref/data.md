@@ -150,7 +150,7 @@ repeated:
   type (length prefix + string)
   key (length prefix + string)
   time (8 bytes, int64, nanoseconds since the Unix epoch)
-  dataType (1 byte: 0=unknown, 1=float, 2=int, 3=string, 4=JSON)
+  dataType (1 byte: 0=unknown, 1=float, 2=int, 3=string, 4=JSON, 5=time)
   data (length prefix + bytes)
   tombstone (4 bytes, int32)
   origin (length prefix + string)
@@ -168,6 +168,13 @@ The `data` field depends on `dataType`:
 | int        | Signed, 1, 2, 4, or 8 bytes. Simple IoT writes the fewest bytes |
 | string     | The text, with no terminator                                    |
 | JSON       | The JSON text                                                   |
+| time       | Signed, 8 bytes, nanoseconds since the Unix epoch               |
+
+A time point holds a time as its value, such as when a condition started. The
+point's `time` field is still when that value was taken. A time is not a number:
+it is left out of averages and of a database that stores only numbers, and it
+reads as text in RFC 3339 form, such as `2026-12-30T08:00:35.123456789Z`. A node
+file and the MCU text protocol have no spelling for one yet.
 
 A message holds at most 10,000 points and 1 MB. The Go implementation is
 `Encode` and `DecodePoints` in `data/point.go`. A node reply wraps this encoding

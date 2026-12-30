@@ -56,6 +56,8 @@ def from_fixture(f: dict) -> Point:
     dt = DataType(f["dataType"])
     if dt in (DataType.STRING, DataType.JSON):
         value = f["text"]
+    elif dt == DataType.TIME:
+        value = datetime.fromisoformat(f["text"].replace("Z", "+00:00"))
     elif dt == DataType.UNKNOWN:
         value = None
     else:
@@ -120,6 +122,7 @@ def test_ints_round_trip_signed(value):
 
 
 def test_value_types():
+    since = datetime(2026, 12, 30, 8, 0, 35, 123456, tzinfo=timezone.utc)
     pts = decode_points(
         encode_points(
             [
@@ -128,6 +131,7 @@ def test_value_types():
                 Point("enabled", True),
                 Point("description", "pump"),
                 Point("config", {"a": 1}),
+                Point("since", since),
                 Point("empty"),
             ]
         )
@@ -138,9 +142,12 @@ def test_value_types():
         DataType.FLOAT,
         DataType.STRING,
         DataType.JSON,
+        DataType.TIME,
         DataType.UNKNOWN,
     ]
-    assert [p.value for p in pts] == [2.5, 3.0, 1.0, "pump", '{"a":1}', None]
+    assert [p.value for p in pts] == [2.5, 3.0, 1.0, "pump", '{"a":1}', since, None]
+    assert pts[5].text == "2026-12-30T08:00:35.123456Z"
+    assert pts[5].number == 0
     assert pts[2].bool
     assert pts[4].text == '{"a":1}'
 

@@ -9,6 +9,7 @@ import {
 	newText,
 	newTombstone,
 	newValue,
+	timeValue,
 	type Point,
 } from "#lib/siot/point.ts"
 import { PointType, PointValue } from "#lib/siot/schema.ts"
@@ -30,7 +31,6 @@ const outputTypes: readonly string[] = [
 	PointType.OutputInitial,
 	PointType.OutputSetting,
 	PointType.OutputRepeat,
-	PointType.OutputTime,
 	PointType.Units,
 ]
 
@@ -127,13 +127,13 @@ export function renameOutput(node: Node, from: string, to: string, time: string)
 export function outputText(node: Node, name: string): string {
 	const units = get(node.points, PointType.Units, name)
 	const unit = units && live(units) && units.text !== "" ? ` ${units.text}` : ""
-	const isTime = get(node.points, PointType.OutputTime, name)
 	const show = (p: Point) => {
+		const at = timeValue(p)
+		if (at) {
+			return at.toLocaleString()
+		}
 		if (p.text !== "") {
 			return p.text
-		}
-		if (isTime && live(isTime) && isTime.value === 1) {
-			return new Date(p.value / 1e6).toLocaleString()
 		}
 		return String(Math.round(p.value * 1000) / 1000) + unit
 	}
@@ -160,7 +160,6 @@ export function optionsText(node: Node, name: string): string {
 		...(start && initial.text !== blankMagicValue ? [`starts at ${start}`] : []),
 		...(point(PointType.OutputSetting)?.value === 1 ? ["every change is stored"] : []),
 		...(point(PointType.OutputRepeat)?.value === 1 ? ["sent on every run"] : []),
-		...(point(PointType.OutputTime)?.value === 1 ? ["holds a time"] : []),
 	]
 	return set.length > 0 ? `Options: ${set.join(", ")}` : "Options"
 }

@@ -261,9 +261,10 @@ const (
 	PointTypeOutputSetting = "outputSetting"
 	// PointTypeOutputRepeat sends an output on every run, changed or not
 	PointTypeOutputRepeat = "outputRepeat"
-	// PointTypeOutputTime marks an output that holds a time, stored as an
-	// integer in nanoseconds since 1970
-	PointTypeOutputTime = "outputTime"
+	// PointTypeFunctionState is what the functions of a script that
+	// remember something keep between runs, such as when a condition
+	// started. The key is the name the script gave the call.
+	PointTypeFunctionState = "functionState"
 
 	PointValueSelf    = "self"
 	PointValueAllKeys = "*"

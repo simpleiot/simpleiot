@@ -20,7 +20,11 @@ func init() {
 	functions = map[string]function{
 		"avg":     avg,
 		"clamp":   clamp,
+		"counter": counter,
+		"falling": falling,
+		"held":    held,
 		"pick":    pick,
+		"rising":  rising,
 		"round":   round,
 		"since":   since,
 		"sum":     sum,
@@ -34,6 +38,10 @@ const runKey = "run"
 type runInfo struct {
 	prog *Program
 	run  Run
+	// state is what the functions with memory keep, and used holds the
+	// names they were called with in this run
+	state map[string]any
+	used  map[string]bool
 }
 
 func info(thread *starlark.Thread) *runInfo { return thread.Local(runKey).(*runInfo) }
@@ -224,4 +232,122 @@ func timeOf(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, k
 		t = s.newest()
 	}
 	return sktime.Time(t.UTC()), nil
+}
+
+// The functions below remember something between runs. Each call has a name,
+// which is where its memory is kept, so two calls need two names.
+
+// counterInput is added to the name of a counter for the input it last saw
+const counterInput = "/in"
+
+// memory returns the run a function with memory belongs to, after checking
+// the name it was called with
+func memory(thread *starlark.Thread, b *starlark.Builtin, name string) (*runInfo, error) {
+	if name == "" {
+		return nil, fmt.Errorf("%v: the name is empty", b.Name())
+	}
+	for _, c := range name {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+		if !ok {
+			return nil, fmt.Errorf("%v: the name %q may have letters, digits, _ and - only", b.Name(), name)
+		}
+	}
+	i := info(thread)
+	if i.used[name] {
+		return nil, fmt.Errorf("%v: the name %q is used twice in this run; each call needs its own",
+			b.Name(), name)
+	}
+	i.used[name] = true
+	return i, nil
+}
+
+func wasOn(v any) bool {
+	f, ok := v.(float64)
+	return ok && f != 0
+}
+
+func onOff(on bool) float64 {
+	if on {
+		return 1
+	}
+	return 0
+}
+
+// edge returns whether a value is on now and whether it was in the last run
+func edge(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (on, was bool, err error) {
+	var name string
+	var x starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &name, &x); err != nil {
+		return false, false, err
+	}
+	i, err := memory(thread, b, name)
+	if err != nil {
+		return false, false, err
+	}
+	on, was = bool(x.Truth()), wasOn(i.state[name])
+	i.state[name] = onOff(on)
+	return on, was, nil
+}
+
+// rising(name, x) is true in the run where x turns on
+func rising(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	on, was, err := edge(thread, b, args, kwargs)
+	return starlark.Bool(on && !was), err
+}
+
+// falling(name, x) is true in the run where x turns off
+func falling(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	on, was, err := edge(thread, b, args, kwargs)
+	return starlark.Bool(!on && was), err
+}
+
+// held(name, x, duration) is true once x has been on for the duration without
+// a break. It remembers when x turned on.
+func held(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	var x starlark.Value
+	var d sktime.Duration
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 3, &name, &x, &d); err != nil {
+		return nil, err
+	}
+	i, err := memory(thread, b, name)
+	if err != nil {
+		return nil, err
+	}
+	if !x.Truth() {
+		i.state[name] = 0.0
+		return starlark.False, nil
+	}
+	start, ok := i.state[name].(time.Time)
+	if !ok {
+		start = i.run.Now
+		i.state[name] = start
+	}
+	return starlark.Bool(i.run.Now.Sub(start) >= time.Duration(d)), nil
+}
+
+// counter(name, x, reset=False) counts how many times x has turned on, and
+// starts again from 0 while reset is on
+func counter(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	var x starlark.Value
+	var reset starlark.Value = starlark.False
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "x", &x, "reset?", &reset); err != nil {
+		return nil, err
+	}
+	i, err := memory(thread, b, name)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := i.state[name].(float64)
+	on := bool(x.Truth())
+	switch {
+	case bool(reset.Truth()):
+		n = 0
+	case on && !wasOn(i.state[name+counterInput]):
+		n++
+	}
+	i.state[name] = n
+	i.state[name+counterInput] = onOff(on)
+	return starlark.Float(n), nil
 }

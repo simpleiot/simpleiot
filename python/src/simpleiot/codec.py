@@ -61,9 +61,10 @@ class DataType(IntEnum):
     INT = 2
     STRING = 3
     JSON = 4
+    TIME = 5
 
 
-Value = float | int | str | bool | dict | list | bytes | None
+Value = float | int | str | bool | dict | list | bytes | datetime | None
 
 
 @dataclass
@@ -74,7 +75,8 @@ class Point:
     string point, a ``dict`` or ``list`` is a JSON point, and a number or
     ``bool`` is a float point. Pass ``data_type=DataType.INT`` to send an
     integer as an int point, or ``DataType.JSON`` to send a string that
-    already holds JSON. ``None`` sends a point with no value.
+    already holds JSON. A ``datetime`` is a time point, which is separate from
+    ``time``, when the value was taken. ``None`` sends a point with no value.
 
     A missing ``time`` is filled in with the current time when the point is
     sent. ``key`` separates points of the same type, such as the channels of
@@ -104,13 +106,18 @@ class Point:
 
     @property
     def text(self) -> str:
-        """The string value, or ``""`` for a point that is not a string.
+        """The string value, or ``""`` for a point that is a number.
 
-        This matches ``Point.Txt()`` in Go. A JSON point returns its JSON text.
+        This matches ``Point.Txt()`` in Go. A JSON point returns its JSON text,
+        and a time point the time in RFC 3339 form.
         """
         dt, data = _point_data(self)
         if dt in (DataType.STRING, DataType.JSON):
             return data.decode()
+        if dt == DataType.TIME and isinstance(self.value, datetime):
+            t = _from_nanos(_to_nanos(self.value))
+            frac = f"{t.microsecond:06d}".rstrip("0")
+            return t.strftime("%Y-%m-%dT%H:%M:%S") + ("." + frac if frac else "") + "Z"
         return ""
 
     @property
@@ -193,6 +200,8 @@ def _point_data(p: Point) -> tuple[DataType, bytes]:
         return DataType.UNKNOWN, b""
     if isinstance(v, bytes):
         return (dt if dt is not None else DataType.UNKNOWN), v
+    if isinstance(v, datetime):
+        return DataType.TIME, struct.pack("<q", _to_nanos(v))
     if isinstance(v, str):
         return (DataType.JSON if dt == DataType.JSON else DataType.STRING), v.encode()
     if isinstance(v, (dict, list)):
@@ -233,6 +242,8 @@ def _decode_value(dt: int, data: bytes) -> Value:
         return struct.unpack(fmt, data)[0] if fmt else 0
     if dt in (DataType.STRING, DataType.JSON):
         return data.decode()
+    if dt == DataType.TIME and len(data) == 8:
+        return _from_nanos(struct.unpack("<q", data)[0])
     if not data:
         return None
     return data

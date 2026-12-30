@@ -3,6 +3,7 @@ package data
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -174,5 +175,46 @@ func TestLongFieldOverLimit(t *testing.T) {
 	binary.LittleEndian.PutUint32(b[2:], MaxMessageSize+1)
 	if _, _, err := decodeBytes(b, 0); err == nil {
 		t.Fatal("decoded a field longer than the message limit")
+	}
+}
+
+func TestPointTimeRoundTrip(t *testing.T) {
+	want := time.Date(2026, 12, 30, 8, 0, 35, 123456789, time.FixedZone("", -5*3600))
+	p := NewPointTime("since", "0", want)
+
+	if p.Numeric() || p.Val() != 0 {
+		t.Errorf("a time reads as the number %v", p.Val())
+	}
+	if got := p.Txt(); got != "2026-12-30T13:00:35.123456789Z" {
+		t.Errorf("Txt: got %v", got)
+	}
+
+	// through the binary encoding, and through JSON in both of its forms
+	var buf bytes.Buffer
+	p.Encode(&buf)
+	bin, _, err := DecodePoint(buf.Bytes(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full, text Point
+	if err := json.Unmarshal(j, &full); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"type":"since","dataType":5,"text":"2026-12-30T13:00:35.123456789Z"}`), &text); err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]Point{"binary": bin, "JSON": full, "JSON text": text} {
+		v, err := got.ValueTime()
+		if err != nil || !v.Equal(want) {
+			t.Errorf("%v: got %v, %v", name, v, err)
+		}
+	}
+
+	if _, err := (&Point{DataType: PointDataTypeInt, Data: p.Data}).ValueTime(); err == nil {
+		t.Error("an int read as a time")
 	}
 }

@@ -423,11 +423,11 @@ func TestFunctionMemory(t *testing.T) {
 	r.send("src", "temp", "", 1)
 	r.function(client.Function{Script: "out.total += a\nout.at = now if out.at == None else out.at",
 		InputNode: m{"a": "src"}, InputType: m{"a": "temp"},
-		OutputNode: m{"total": "self", "at": "self"}, OutputTime: map[string]bool{"at": true},
+		OutputNode:    m{"total": "self", "at": "self"},
 		OutputInitial: map[string]float64{"total": 100}})
 	r.waitValue("fn", "total", "0", 101)
 	at := r.point("fn", "at", "0")
-	if ns, err := at.ValueInt(); err != nil || time.Since(time.Unix(0, ns)) > time.Minute {
+	if v, err := at.ValueTime(); err != nil || time.Since(v) > time.Minute {
 		t.Errorf("at: got %v, %v", at, err)
 	}
 
@@ -449,6 +449,79 @@ func TestFunctionMemory(t *testing.T) {
 	if p := r.point("fn", "at", "0"); string(p.Data) != string(at.Data) {
 		t.Errorf("at changed from %v to %v", at, p)
 	}
+}
+
+// A time is a kind of point, so a script reads one from another node as a
+// time, and one it assigns is stored and read back to the nanosecond
+func TestFunctionTime(t *testing.T) {
+	r := newFnRig(t)
+	r.variable("src", r.root.ID)
+	started := time.Date(2026, 12, 30, 8, 0, 35, 123456789, time.UTC)
+	r.set("src", data.NewPointTime("started", "", started))
+	r.function(client.Function{
+		Script: "out.copy = started\nout.later = started + 90 * time.second\n" +
+			"out.same = out.copy == None or out.copy == started",
+		InputNode: m{"started": "src"}, InputType: m{"started": "started"},
+		OutputNode: m{"copy": "self", "later": "self", "same": "self"}})
+	r.waitValue("fn", "same", "0", 1)
+
+	for typ, want := range map[string]time.Time{"copy": started, "later": started.Add(90 * time.Second)} {
+		p := r.point("fn", typ, "0")
+		if got, err := p.ValueTime(); err != nil || !got.Equal(want) {
+			t.Errorf("%v: got %v, %v, want %v", typ, p, err, want)
+		}
+	}
+
+	// the second run compares the stored time with the input
+	r.send("fn", data.PointTypeDisabled, "", 1)
+	time.Sleep(300 * time.Millisecond)
+	r.send("fn", data.PointTypeDisabled, "", 0)
+	time.Sleep(500 * time.Millisecond)
+	if e := r.fnError("fn"); e != "" {
+		t.Error(e)
+	}
+	r.waitValue("fn", "same", "0", 1)
+}
+
+// What held and counter remember is stored on the function, so a restart
+// continues: the count is not taken again, and the time already held counts
+func TestFunctionRemembers(t *testing.T) {
+	r := newFnRig(t)
+	r.variable("src", r.root.ID)
+	r.send("src", "temp", "", 1)
+	r.function(client.Function{Period: 0.1,
+		Script:    "out.starts = counter(\"starts\", a > 0)\nout.alarm = held(\"high\", a > 0, 300 * time.millisecond)",
+		InputNode: m{"a": "src"}, InputType: m{"a": "temp"},
+		OutputNode: m{"starts": "self", "alarm": "self"}})
+	r.waitValue("fn", "starts", "0", 1)
+	r.waitValue("fn", "alarm", "0", 1)
+
+	since := r.point("fn", data.PointTypeFunctionState, "high")
+	if v, err := since.ValueTime(); err != nil || time.Since(v) > time.Minute {
+		t.Errorf("held remembers %v, %v", since, err)
+	}
+	if p := r.point("fn", data.PointTypeFunctionState, "starts"); p.Val() != 1 {
+		t.Errorf("counter remembers %v", p)
+	}
+
+	r.send("fn", data.PointTypeDisabled, "", 1)
+	time.Sleep(300 * time.Millisecond)
+	r.send("fn", data.PointTypeDisabled, "", 0)
+	time.Sleep(500 * time.Millisecond)
+	if e := r.fnError("fn"); e != "" {
+		t.Error(e)
+	}
+	r.waitValue("fn", "starts", "0", 1)
+	r.waitValue("fn", "alarm", "0", 1)
+	if p := r.point("fn", data.PointTypeFunctionState, "high"); string(p.Data) != string(since.Data) {
+		t.Errorf("the start of the alarm changed from %v to %v", since, p)
+	}
+
+	r.send("src", "temp", "", 0)
+	r.waitValue("fn", "alarm", "0", 0)
+	r.send("src", "temp", "", 2)
+	r.waitValue("fn", "starts", "0", 2)
+	r.waitValue("fn", "alarm", "0", 1)
 }
 
 func TestFunctionInterval(t *testing.T) {

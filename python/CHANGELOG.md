@@ -5,6 +5,9 @@ format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- **A point can hold a time.** A `datetime` value is sent as a time point, and a
+  received one reads as a `datetime`, to the microsecond. Needs a server with
+  the same change.
 - **Points can hold more than 64 KB.** A point's text or data can be up to 1 MB,
   and `encode_points` raises `ValueError` when the points encode to more than
   that. Needs a server with the same change.

@@ -443,9 +443,9 @@ sent from outside.
 
 Each point carries a data type along with its data, so a PLC value keeps the
 shape it had in the controller rather than being flattened into a single numeric
-field. The types currently defined are float, int, string, and JSON, and the set
-can be extended when a PLC type needs a representation that does not fit the
-existing ones.
+field. The types currently defined are float, int, string, JSON, and time, and
+the set can be extended when a PLC type needs a representation that does not fit
+the existing ones.
 
 | PLC type          | Point data type                                       |
 | ----------------- | ----------------------------------------------------- |
@@ -453,6 +453,7 @@ existing ones.
 | SINT, INT, DINT   | int                                                   |
 | REAL              | float                                                 |
 | STRING            | string                                                |
+| Date and time     | time                                                  |
 | Arrays            | One point per element, distinguished by the point key |
 | User-defined type | One point per member, or a child node (planned)       |
 

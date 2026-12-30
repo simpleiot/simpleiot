@@ -56,7 +56,6 @@ type Function struct {
 	OutputInitial map[string]float64 `point:"outputInitial"`
 	OutputSetting map[string]bool    `point:"outputSetting"`
 	OutputRepeat  map[string]bool    `point:"outputRepeat"`
-	OutputTime    map[string]bool    `point:"outputTime"`
 	Units         map[string]string  `point:"units"`
 }
 
@@ -102,7 +101,8 @@ func checkOutputName(name string) error {
 	if err := script.CheckName(name); err != nil {
 		return err
 	}
-	if functionConfigTypes[name] || nodeReservedTypes[name] || data.IsSecretPointType(name) {
+	if functionConfigTypes[name] || nodeReservedTypes[name] || data.IsSecretPointType(name) ||
+		name == data.PointTypeFunctionState {
 		return fmt.Errorf("%v is a point that nodes use, so it cannot be the name of an output", name)
 	}
 	return nil
@@ -170,7 +170,7 @@ func (f Function) validate() (*script.Program, error) {
 			}
 			targets[t] = n
 		}
-		outputs = append(outputs, script.Output{Name: n, Time: f.OutputTime[n]})
+		outputs = append(outputs, script.Output{Name: n})
 	}
 	if len(outputs) == 0 {
 		return nil, errors.New("there are no outputs")
@@ -243,7 +243,6 @@ func (f Function) checkDeclared() error {
 		check("output", data.PointTypeOutputInitial, sortedKeys(f.OutputInitial), output),
 		check("output", data.PointTypeOutputSetting, sortedKeys(f.OutputSetting), output),
 		check("output", data.PointTypeOutputRepeat, sortedKeys(f.OutputRepeat), output),
-		check("output", data.PointTypeOutputTime, sortedKeys(f.OutputTime), output),
 		check("output", data.PointTypeUnits, sortedKeys(f.Units), output),
 	)
 }
@@ -311,6 +310,9 @@ func (in *functionInput) value(now time.Time) (script.Input, string) {
 func scriptValue(p data.Point) any {
 	if p.Numeric() {
 		return p.Val()
+	}
+	if t, err := p.ValueTime(); err == nil {
+		return t
 	}
 	return p.Txt()
 }
@@ -810,6 +812,16 @@ func (c *FunctionClient) run(now time.Time) error {
 	for n := range c.config.OutputNode {
 		r.Outputs[n] = c.output(n)
 	}
+	state := map[string]data.Point{}
+	r.State = map[string]any{}
+	for _, p := range c.points {
+		if p.Type == data.PointTypeFunctionState {
+			state[p.Key] = p
+			if p.Tombstone%2 == 0 {
+				r.State[p.Key] = scriptValue(p)
+			}
+		}
+	}
 
 	res, err := c.prog.Run(r)
 	if err != nil {
@@ -827,6 +839,22 @@ func (c *FunctionClient) run(now time.Time) error {
 	for _, n := range names {
 		if err := c.sendOutput(n, res[n], now); err != nil {
 			return fmt.Errorf("error sending output %v: %w", n, err)
+		}
+	}
+
+	// what the script's functions remember is stored on every change, so a
+	// restart continues from where the last run was
+	samples := map[string]script.Sample{}
+	for k, v := range r.State {
+		samples[k] = script.Sample{Value: v}
+	}
+	pts := c.changedOutput(data.PointTypeFunctionState, samples, state, false, now)
+	if len(pts) > 0 {
+		if err := SendNodePoints(c.nc, c.config.ID, pts, false); err != nil {
+			return fmt.Errorf("error storing what the script remembers: %w", err)
+		}
+		for _, p := range pts {
+			c.setOwn(p)
 		}
 	}
 	return nil
@@ -850,15 +878,6 @@ func (c *FunctionClient) output(n string) any {
 	}
 
 	switch {
-	case c.config.OutputTime[n]:
-		if !ok || !p.Numeric() {
-			return nil
-		}
-		ns, err := p.ValueInt()
-		if err != nil {
-			ns = int64(p.Val())
-		}
-		return time.Unix(0, ns)
 	case len(samples) > 1 || len(samples) == 1 && (!ok || c.isSet[n]):
 		return script.NewSet(samples)
 	case ok:
@@ -945,7 +964,7 @@ func (c *FunctionClient) changedOutput(typ string, samples map[string]script.Sam
 		case string:
 			p.PutString(v)
 		case time.Time:
-			p.PutInt(v.UnixNano())
+			p.PutTime(v)
 		}
 
 		switch {
@@ -968,7 +987,7 @@ func (c *FunctionClient) changedOutput(typ string, samples map[string]script.Sam
 			}
 			p.Time = s.Time
 		default:
-			if exists && !deleted && !repeat && sameOutput(cur, p) {
+			if exists && !deleted && !repeat && data.SameValue(cur, p) {
 				continue
 			}
 			p.Time = c.trigger
@@ -985,17 +1004,6 @@ func (c *FunctionClient) changedOutput(typ string, samples map[string]script.Sam
 		ret = append(ret, p)
 	}
 	return ret
-}
-
-// sameOutput reports whether two points hold the same value. Two times are
-// compared as integers, which a float cannot hold to the nanosecond.
-func sameOutput(a, b data.Point) bool {
-	if a.DataType == data.PointDataTypeInt && b.DataType == data.PointDataTypeInt {
-		x, errX := a.ValueInt()
-		y, errY := b.ValueInt()
-		return errX == nil && errY == nil && x == y
-	}
-	return data.SameValue(a, b)
 }
 
 // send writes the points of an output to a node. They are samples, so a policy

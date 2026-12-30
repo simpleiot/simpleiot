@@ -6,10 +6,12 @@ export declare const DataType: {
 	readonly Int: 2
 	readonly String: 3
 	readonly JSON: 4
+	readonly Time: 5
 }
 
 // Point is a point as the codec reads it: time is an ISO 8601 string,
-// value is 0 for text points, and text is "" for numeric ones.
+// value is 0 for text points, and text is "" for numeric ones. A point
+// whose dataType is Time has its value in text, in RFC 3339 form.
 export interface Point {
 	type: string
 	key: string
@@ -21,8 +23,9 @@ export interface Point {
 	origin?: string
 }
 
-// PointInput is a point to encode. A text value makes a string point,
-// otherwise a non-zero value makes a number point; a missing time is now.
+// PointInput is a point to encode. A text value makes a string point, or
+// a time point when dataType is Time; otherwise a non-zero value makes a
+// number point. A missing time is now.
 export interface PointInput {
 	type: string
 	key?: string

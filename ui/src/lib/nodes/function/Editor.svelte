@@ -140,7 +140,6 @@
 					<ValueInput type={PointType.OutputInitial} key={name} label="Initial value" />
 					<CheckboxInput type={PointType.OutputSetting} key={name} label="Store every change" />
 					<CheckboxInput type={PointType.OutputRepeat} key={name} label="Send on every run" />
-					<CheckboxInput type={PointType.OutputTime} key={name} label="Holds a time" />
 				</div>
 			</details>
 		</Box>

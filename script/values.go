@@ -14,7 +14,7 @@ import (
 
 // Sample is one value of a set
 type Sample struct {
-	// Value is a float64 or a string
+	// Value is a float64, a string, or a time.Time
 	Value any
 	// Time is when the value was measured. It is zero in a set that a script
 	// made itself.
@@ -198,7 +198,7 @@ func toStarlark(v any) (starlark.Value, error) {
 	return nil, fmt.Errorf("a script cannot use a %T", v)
 }
 
-// fromStarlark returns a number, text, or on/off value of a script
+// fromStarlark returns a number, text, time, or on/off value of a script
 func fromStarlark(v starlark.Value) (any, error) {
 	switch v := v.(type) {
 	case starlark.Bool:
@@ -208,6 +208,8 @@ func fromStarlark(v starlark.Value) (any, error) {
 		return 0.0, nil
 	case starlark.String:
 		return string(v), nil
+	case sktime.Time:
+		return time.Time(v), nil
 	case starlark.Int, starlark.Float:
 		f, ok := starlark.AsFloat(v)
 		if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
@@ -250,24 +252,13 @@ func (o *outputs) Attr(name string) (starlark.Value, error) {
 }
 
 func (o *outputs) SetField(name string, v starlark.Value) error {
-	d, ok := o.decl[name]
-	if !ok {
+	if _, ok := o.decl[name]; !ok {
 		return fmt.Errorf("there is no output named %v", name)
-	}
-
-	t, isTime := v.(sktime.Time)
-	switch {
-	case isTime && !d.Time:
-		return fmt.Errorf("output %v is not set up to hold a time", name)
-	case !isTime && d.Time:
-		return fmt.Errorf("output %v holds a time and cannot be set to a %v", name, v.Type())
 	}
 
 	var val any
 	var err error
 	switch v := v.(type) {
-	case sktime.Time:
-		val = time.Time(t)
 	case *Set:
 		val = v
 	case *starlark.Dict:

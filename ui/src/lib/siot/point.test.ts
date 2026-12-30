@@ -10,6 +10,7 @@ import {
 	parseRaw,
 	newText,
 	sorted,
+	timeValue,
 	updatePoints,
 	type Point,
 } from "./point.ts"
@@ -84,6 +85,10 @@ describe("point", () => {
 		expect(formatRaw(num(DataType.Float, 2.5))).toBe("2.5")
 		expect(formatRaw(num(DataType.Int, 5))).toBe("5")
 		expect(formatRaw(num(DataType.Unknown, 0))).toBe("")
+		const at = { ...pt("at", "0", "2026-12-30T08:00:35.123456789Z"), dataType: DataType.Time }
+		expect(formatRaw(at)).toBe("2026-12-30T08:00:35.123456789Z")
+		expect(timeValue(at)?.toISOString()).toBe("2026-12-30T08:00:35.123Z")
+		expect(timeValue(pt("at", "0", "2026-12-30T08:00:35Z"))).toBeUndefined()
 	})
 
 	test("parseRaw reads strings and numbers and keeps a number's type", () => {
@@ -101,6 +106,11 @@ describe("point", () => {
 			DataType.JSON
 		)
 		expect(parse("")?.dataType).toBe(DataType.Unknown)
+		expect(parse("2026-12-30T08:00:35.5Z")).toMatchObject({
+			dataType: DataType.Time,
+			text: "2026-12-30T08:00:35.5Z",
+		})
+		expect(parse("2026-12-30")).toBeUndefined()
 		expect(parse("abc")).toBeUndefined()
 		expect(parse('"abc')).toBeUndefined()
 		expect(parse("1.")).toMatchObject({ value: 1 })

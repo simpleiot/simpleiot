@@ -548,6 +548,10 @@ func (s *sparkplugState) metricPoint(m *sparkplug.Payload_Metric, name string,
 	case *sparkplug.Payload_Metric_IntValue:
 		p = data.NewPointInt(data.PointTypeValue, key, int64(v.IntValue))
 	case *sparkplug.Payload_Metric_LongValue:
+		if m.GetDatatype() == sparkplugDateTime {
+			p = data.NewPointTime(data.PointTypeValue, key, time.UnixMilli(int64(v.LongValue)))
+			break
+		}
 		p = data.NewPointInt(data.PointTypeValue, key, int64(v.LongValue))
 	case *sparkplug.Payload_Metric_FloatValue:
 		p = data.NewPointFloat(data.PointTypeValue, key, float64(v.FloatValue))
@@ -582,6 +586,10 @@ func (s *sparkplugState) metricPoint(m *sparkplug.Payload_Metric, name string,
 
 	return p, true
 }
+
+// sparkplugDateTime is the Sparkplug B data type of a time, which is sent as
+// a long value in milliseconds since 1970
+const sparkplugDateTime = 13
 
 func (s *sparkplugState) onlinePoint(online bool) data.Point {
 	return data.NewPointFloat(data.PointTypeOnline, "", data.BoolToFloat(online))

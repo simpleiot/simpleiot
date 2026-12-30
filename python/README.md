@@ -69,11 +69,13 @@ a `time`. The edge from a node to its parent carries its own points, such as
 | `float`, `int`, `bool` | a float point         |
 | `str`                  | a string point        |
 | `dict`, `list`         | a JSON point          |
+| `datetime`             | a time point          |
 | `None`                 | a point with no value |
 
 Pass `data_type=DataType.INT` to send an integer as an int point. A received
-point's `value` is a `float`, `int`, or `str` by its data type; `number` and
-`text` read it as a number or string either way.
+point's `value` is a `float`, `int`, `str`, or `datetime` by its data type;
+`number` and `text` read it as a number or string either way. A time point holds
+nanoseconds, and a `datetime` keeps it to the microsecond.
 
 ## API
 

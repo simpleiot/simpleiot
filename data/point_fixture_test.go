@@ -34,6 +34,9 @@ func fixturePoints() Points {
 	// negative ints in each width short of 8 bytes, which are read back as
 	// signed
 	pts = append(pts, NewPointInt("z", "0", -1), NewPointInt("z", "1", -300), NewPointInt("z", "2", -70000))
+	// a time as a value. Python holds one to the microsecond, so the
+	// nanoseconds are tested in each language's own tests.
+	pts = append(pts, NewPointTime("since", "0", time.Date(2026, 12, 30, 8, 0, 35, 123456000, time.UTC)))
 	for i := range pts {
 		pts[i].Time = t0.Add(time.Duration(i) * time.Second)
 	}

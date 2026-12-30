@@ -14,6 +14,7 @@ type harness struct {
 	t       *testing.T
 	prog    *Program
 	outputs map[string]any
+	state   map[string]any
 }
 
 func newHarness(t *testing.T, src string, inputs string, outputs ...Output) *harness {
@@ -22,7 +23,7 @@ func newHarness(t *testing.T, src string, inputs string, outputs ...Output) *har
 	if err != nil {
 		t.Fatal("compile:", err)
 	}
-	return &harness{t, p, map[string]any{}}
+	return &harness{t, p, map[string]any{}, map[string]any{}}
 }
 
 func outs(names string) (ret []Output) {
@@ -34,7 +35,7 @@ func outs(names string) (ret []Output) {
 
 func (h *harness) run(at time.Duration, dt float64, in map[string]Input) {
 	h.t.Helper()
-	res, err := h.prog.Run(Run{Now: t0.Add(at), Dt: dt, Inputs: in, Outputs: h.outputs})
+	res, err := h.prog.Run(Run{Now: t0.Add(at), Dt: dt, Inputs: in, Outputs: h.outputs, State: h.state})
 	if err != nil {
 		h.t.Fatal("run:", err)
 	}
@@ -88,20 +89,16 @@ else:
 
 out.temps = temps
 
-if out.fan > 20:
+running = out.fan > 20
+if running:
     out.runtime += dt / 3600     # hours
+out.starts = counter("starts", running)
 
 # an alarm after 5 minutes without data, or too far above the target
-over = not fresh or too_hot
-if over and not out.over:
-    out.over_since = now
-
-out.over  = over
-out.alarm = over and since(out.over_since) > 5 * time.minute
+out.alarm = held("over", not fresh or too_hot, 5 * time.minute)
 `
 
-var coolingOutputs = append(outs("hottest fan temps runtime over alarm"),
-	Output{Name: "over_since", Time: true})
+var coolingOutputs = outs("hottest fan temps runtime starts alarm")
 
 // temps returns inputs with three temperatures, each with an age in seconds
 func temps(at time.Duration, target float64, cpu, gpu, soc float64, ages [3]int) map[string]Input {
@@ -121,11 +118,12 @@ func TestCoolingExample(t *testing.T) {
 		cpu, gpu, soc, target float64
 		ages                  [3]int
 		hottest, fan, runtime float64
+		starts                float64
 	}{
-		{72, 78, 69, 70, [3]int{}, 78, 52, 12.501389},
-		{72, 78, 69, 65, [3]int{}, 78, 72, 12.501389},
-		{60, 61, 58, 70, [3]int{}, 61, 20, 12.5},
-		{72, 78, 69, 70, [3]int{0, 40, 0}, 72, 28, 12.501389},
+		{72, 78, 69, 70, [3]int{}, 78, 52, 12.501389, 1},
+		{72, 78, 69, 65, [3]int{}, 78, 72, 12.501389, 1},
+		{60, 61, 58, 70, [3]int{}, 61, 20, 12.5, 0},
+		{72, 78, 69, 70, [3]int{0, 40, 0}, 72, 28, 12.501389, 1},
 	} {
 		h := newHarness(t, cooling, "temps target", coolingOutputs...)
 		h.outputs["runtime"] = 12.5
@@ -133,6 +131,7 @@ func TestCoolingExample(t *testing.T) {
 		h.want("hottest", tt.hottest)
 		h.want("fan", tt.fan)
 		h.want("runtime", tt.runtime)
+		h.want("starts", tt.starts)
 		if got := h.outputs["temps"].(*Set).Samples()["gpu"].Value; got != tt.gpu {
 			t.Errorf("copied gpu: got %v, want %v", got, tt.gpu)
 		}
@@ -140,26 +139,105 @@ func TestCoolingExample(t *testing.T) {
 
 	h := newHarness(t, cooling, "temps target", coolingOutputs...)
 	h.outputs["runtime"] = 0.0
-	since := t0.Add(35 * time.Second)
 	for _, tt := range []struct {
-		at, age          int
-		fan, over, alarm float64
+		at, age    int
+		fan, alarm float64
 	}{
-		{0, 0, 28, 0, 0},
-		{30, 30, 28, 0, 0},
-		{35, 35, 100, 1, 0},
-		{335, 335, 100, 1, 0},
-		{340, 340, 100, 1, 1},
-		{345, 0, 28, 0, 0},
+		{0, 0, 28, 0},
+		{30, 30, 28, 0},
+		{35, 35, 100, 0},
+		{330, 330, 100, 0},
+		{335, 335, 100, 1},
+		{340, 0, 28, 0},
 	} {
 		at := time.Duration(tt.at) * time.Second
 		h.run(at, 5, temps(at, 70, 70, 72, 69, [3]int{tt.age, tt.age, tt.age}))
 		h.want("hottest", 72.0)
 		h.want("fan", tt.fan)
-		h.want("over", tt.over)
 		h.want("alarm", tt.alarm)
-		if tt.at >= 35 {
-			h.want("over_since", since)
+		h.want("starts", 1.0)
+	}
+	if got := h.state["over"]; got != 0.0 {
+		t.Errorf("the alarm's memory after it cleared: got %v", got)
+	}
+}
+
+// held, rising, falling, and counter remember the last run by the name each
+// is called with
+func TestMemoryFunctions(t *testing.T) {
+	h := newHarness(t, `
+out.up    = rising("up", x)
+out.down  = falling("down", x)
+out.long  = held("long", x, 10 * time.second)
+out.count = counter("count", x, reset=clear)
+`, "x clear", outs("up down long count")...)
+
+	for i, tt := range []struct {
+		at, x, clear          int
+		up, down, held, count float64
+	}{
+		{0, 0, 0, 0, 0, 0, 0},
+		{1, 1, 0, 1, 0, 0, 1},
+		{5, 1, 0, 0, 0, 0, 1},
+		{10, 1, 0, 0, 0, 0, 1},
+		{11, 1, 0, 0, 0, 1, 1},
+		{12, 0, 0, 0, 1, 0, 1},
+		{13, 1, 0, 1, 0, 0, 2},
+		{22, 1, 0, 0, 0, 0, 2},
+		{23, 1, 1, 0, 0, 1, 0},
+		{24, 0, 0, 0, 1, 0, 0},
+		{25, 1, 0, 1, 0, 0, 1},
+	} {
+		h.run(time.Duration(tt.at)*time.Second, 1, nums("x", tt.x, "clear", tt.clear))
+		for name, want := range map[string]float64{"up": tt.up, "down": tt.down, "long": tt.held, "count": tt.count} {
+			if got := h.outputs[name]; got != want {
+				t.Errorf("run %v at %v s, %v: got %v, want %v", i, tt.at, name, got, want)
+			}
+		}
+	}
+	if got := h.state["long"]; got != t0.Add(25*time.Second) {
+		t.Errorf("held remembers %v", got)
+	}
+
+	// a restart that kept the state continues, and one that lost it starts again
+	h.run(40*time.Second, 1, nums("x", 1, "clear", 0))
+	h.want("long", 1.0)
+	h.want("up", 0.0)
+	h.state = map[string]any{}
+	h.run(41*time.Second, 1, nums("x", 1, "clear", 0))
+	h.want("long", 0.0)
+	h.want("up", 1.0)
+	h.want("count", 1.0)
+}
+
+func TestMemoryFunctionErrors(t *testing.T) {
+	for src, want := range map[string]string{
+		`out.a = rising("a", 1) or rising("a", 1)`:  "",
+		`out.a = rising("a", 0) or falling("a", 1)`: `line 1: falling: the name "a" is used twice`,
+		`out.a = rising("", 1)`:                     "the name is empty",
+		`out.a = counter("a.in", 1)`:                "letters, digits",
+		`out.a = held("a", 1, 5)`:                   "held: for parameter 3",
+		`out.a = held("a", 1)`:                      "held: got 2 arguments, want 3",
+	} {
+		p, err := Compile(src, nil, outs("a"))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		state := map[string]any{"kept": 1.0}
+		_, err = p.Run(Run{Now: t0, State: state})
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", src, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", src, err, want)
+		}
+		// a run that fails leaves what was remembered as it was
+		if len(state) != 1 || state["kept"] != 1.0 {
+			t.Errorf("%q: the state became %v", src, state)
 		}
 	}
 }
@@ -189,7 +267,7 @@ if out.last_time != None and t > out.last_time:
 
 out.last_count = count
 out.last_time  = t
-`, "count", append(outs("flow last_count"), Output{Name: "last_time", Time: true})...)
+`, "count", outs("flow last_count last_time")...)
 
 	for _, tt := range []struct {
 		at, sampled int
@@ -344,8 +422,7 @@ func TestRunErrors(t *testing.T) {
 		"out.a = [1]":                          "cannot be set to a list",
 		"out.a = float('nan')":                 "not a finite number",
 		"out.a = 1 << 2000":                    "",
-		"out.a = now":                          "not set up to hold a time",
-		"out.a = 1\nout.t = 5":                 "line 2: output t holds a time",
+		"out.a = now + 5":                      "unknown binary op: time.time + int",
 		"out.a = since(none)":                  "since: got NoneType, want a time",
 		"out.a = time_of('nope') == None":      "there is no input named nope",
 		"out.a = time_of('none', 'k') == None": "",
@@ -362,7 +439,7 @@ func TestRunErrors(t *testing.T) {
 			continue
 		}
 		p, err := Compile(src+"\nx = out.t", []string{"none", "zs"},
-			append(outs("a"), Output{Name: "t", Time: true}))
+			outs("a t"))
 		if err != nil {
 			t.Errorf("%q: %v", src, err)
 			continue

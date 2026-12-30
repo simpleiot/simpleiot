@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { Node } from "#lib/siot/node.ts"
-import { getText, newText, newValue, updatePoints, type Point } from "#lib/siot/point.ts"
+import { DataType, getText, newText, newValue, updatePoints, type Point } from "#lib/siot/point.ts"
 import * as m from "./model.ts"
 
 const node = (points: Point[]): Node => ({
@@ -65,7 +65,7 @@ describe("function inputs and outputs", () => {
 	})
 
 	test("shows a time as a date", () => {
-		const t = node([newValue("outputTime", "at", 1), newValue("at", "0", Date.parse(time) * 1e6)])
+		const t = node([{ ...newText("at", "0", time), dataType: DataType.Time }])
 		expect(m.outputText(t, "at")).toBe(new Date(time).toLocaleString())
 	})
 
