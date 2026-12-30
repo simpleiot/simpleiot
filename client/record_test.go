@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // storedPoints returns the values in one of an instance's history streams for
-// a point, oldest first
+// a point, oldest first. typ may name one key, as type.key.
 func storedPoints(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string) []float64 {
 	t.Helper()
 	js, err := jetstream.New(nc)
@@ -26,7 +27,10 @@ func storedPoints(t *testing.T, nc *nats.Conn, boundary, origin, id, typ string)
 		return nil
 	}
 	var ret []float64
-	subject := "inst." + boundary + "." + origin + "." + id + ".p." + typ + ".*"
+	if !strings.Contains(typ, ".") {
+		typ += ".*"
+	}
+	subject := "inst." + boundary + "." + origin + "." + id + ".p." + typ
 	for seq := uint64(1); ; {
 		msg, err := s.GetMsg(ctx, seq, jetstream.WithGetMsgSubject(subject))
 		if err != nil {

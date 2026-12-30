@@ -239,6 +239,9 @@ const specialPoints: readonly string[] = [
 	PointType.Binary,
 	PointType.Download,
 	PointType.Progress,
+	PointType.RecordPolicy,
+	PointType.RecordPeriod,
+	PointType.RecordMinChange,
 ]
 
 export function filterSpecialPoints(points: readonly Point[]): Point[] {

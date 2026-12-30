@@ -34,7 +34,23 @@ type Metrics struct {
 	Prefixes     []string `point:"prefix"`
 	CounterDelta bool     `point:"counterDelta" record:"config"`
 	MaxSeries    int      `point:"maxSeries" record:"config"`
+
+	// the recording policy, which a system node sets when it has none
+	RecordPolicy map[string]string  `point:"recordPolicy" record:"config"`
+	RecordPeriod map[string]float64 `point:"recordPeriod" record:"config"`
 }
+
+const (
+	// metricsPeriod is the default sample period in seconds. System metrics
+	// are sampled more often, as rules and links act on them and a
+	// recording policy limits what is stored.
+	metricsPeriod    = 120
+	metricsSysPeriod = 5
+	// metricsSysRecordPeriod is the longest gap in seconds between stored
+	// system readings. Victoria Metrics looks back 5 minutes for a value, so
+	// a longer gap would leave holes in a graph.
+	metricsSysRecordPeriod = 240
+)
 
 // MetricsClient is a SIOT client used to collect system or app metrics
 type MetricsClient struct {
@@ -80,30 +96,70 @@ func NewMetricsClient(nc *nats.Conn, config Metrics) Client {
 // safe to build a ticker from
 func (m *MetricsClient) period() time.Duration {
 	return pointDuration(float64(m.config.Period), time.Second,
-		120*time.Second, time.Second)
+		metricsPeriod*time.Second, time.Second)
+}
+
+// checkPeriod sets the sample period of a node that has none. The default
+// depends on the type, so it waits for one to be chosen.
+func (m *MetricsClient) checkPeriod() {
+	if m.config.Period >= 1 || m.config.Type == "" {
+		return
+	}
+
+	m.config.Period = metricsPeriod
+	if m.config.Type == data.PointValueSystem {
+		m.config.Period = metricsSysPeriod
+	}
+
+	err := SendSamples(m.nc, m.config.ID, m.config, data.Points{
+		data.NewPointFloat(data.PointTypePeriod, "", float64(m.config.Period)),
+	}, false)
+	if err != nil {
+		log.Println("Error sending metrics period:", err)
+	}
+}
+
+// checkRecordPolicy sets the recording policy of a system node that has none:
+// the shape of every reading, and each change of a cooling state, so
+// throttling is recorded at once. A default that is already set also covers
+// the cooling states.
+func (m *MetricsClient) checkRecordPolicy() {
+	if m.config.RecordPolicy["0"] != "" {
+		return
+	}
+
+	var pts data.Points
+	policy := func(typ, value string) {
+		if m.config.RecordPolicy[typ] != "" {
+			return
+		}
+		if m.config.RecordPolicy == nil {
+			m.config.RecordPolicy = make(map[string]string)
+		}
+		m.config.RecordPolicy[typ] = value
+		pts = append(pts, data.NewPointString(data.PointTypeRecordPolicy, typ, value))
+	}
+	policy("0", data.PointValueRecordSlope)
+	policy(data.PointTypeMetricSysCoolingState, data.PointValueRecordChange)
+
+	if m.config.RecordPeriod["0"] == 0 {
+		pts = append(pts, data.NewPointFloat(data.PointTypeRecordPeriod, "0", metricsSysRecordPeriod))
+	}
+
+	if err := SendNodePoints(m.nc, m.config.ID, pts, false); err != nil {
+		log.Println("Metrics: error sending recording policy:", err)
+	}
 }
 
 // Run the main logic for this client and blocks until stopped
 func (m *MetricsClient) Run() error {
 	if m.config.Type == data.PointValueSystem {
+		// before the first readings, so it applies to them
+		m.checkRecordPolicy()
 		m.sysStart()
 	}
 
-	checkPeriod := func() {
-		if m.config.Period < 1 {
-			m.config.Period = 120
-			points := data.Points{
-				data.NewPointFloat(data.PointTypePeriod, "", float64(m.config.Period)),
-			}
-
-			err := SendSamples(m.nc, m.config.ID, m.config, points, false)
-			if err != nil {
-				log.Println("Error sending metrics period:", err)
-			}
-		}
-	}
-
-	checkPeriod()
+	m.checkPeriod()
 
 	if m.config.Type == data.PointValuePrometheus {
 		m.checkPromDefaults()
@@ -144,11 +200,14 @@ done:
 			for _, p := range pts.Points {
 				switch p.Type {
 				case data.PointTypePeriod:
-					checkPeriod()
+					m.checkPeriod()
 					sampleTicker.Reset(m.period())
 				case data.PointTypeType:
+					m.checkPeriod()
+					sampleTicker.Reset(m.period())
 					switch m.config.Type {
 					case data.PointValueSystem:
+						m.checkRecordPolicy()
 						m.sysStart()
 					case data.PointValuePrometheus:
 						m.checkPromDefaults()

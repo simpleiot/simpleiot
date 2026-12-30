@@ -25,6 +25,12 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
+- **System metrics nodes store the shape of each reading, not one point per
+  period** (incompatible). They keep steps, peaks, and valleys, and one point at
+  least every 4 minutes. New nodes take a reading every 5 seconds instead of
+  every 2 minutes; existing nodes keep their period. To store every reading, set
+  the node's recording policy to `all`. See
+  [System Metrics](docs/user/metrics.md#system-metrics).
 - **Points of nodes under a serial node are no longer sent to the MCU**
   (incompatible). They also no longer affect the serial link's own settings. Use
   a [point link](docs/user/point-link.md) to send another node's points to an

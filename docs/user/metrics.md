@@ -16,6 +16,24 @@ add values for all processes found.
 
 ![system-metrics](images/metrics-system.png)
 
+System metrics are read every 5 seconds by default, so rules,
+[point links](point-link.md), and the UI act on current values. The node stores
+far fewer points: a new node sets a
+[recording policy](../ref/store.md#recording-policy) that keeps the shape of
+each reading.
+
+| Points          | Stored                                                              |
+| --------------- | ------------------------------------------------------------------- |
+| Cooling State   | Every change, and one point at least every 240 seconds              |
+| Everything else | Steps, peaks, and valleys, and one point at least every 240 seconds |
+
+A policy already on the node is kept. To store every reading, set the default
+policy to **store all** in the node's **Recording** section, and the same for
+Cooling State.
+
+CPU usage covers one period: each reading is the average since the one before
+it.
+
 ### Thermal Metrics
 
 On Linux systems, the system metrics also include the thermal state of the
@@ -204,7 +222,8 @@ on the same point.
 
 The names that are renamed are `description`, `type`, `name`, `period`, `uri`,
 `prefix`, `counterDelta`, `maxSeries`, `tag`, `disabled`, `error`, `errorCount`,
-`errorCountReset`, `connected`, `debug`, `log`, and `nodeType`.
+`errorCountReset`, `connected`, `debug`, `log`, `nodeType`, `recordPolicy`,
+`recordPeriod`, and `recordMinChange`.
 
 Prometheus convention is to namespace and unit-suffix a metric name, so a
 collision means the metric is worth renaming at the source. Doing that is better
@@ -275,9 +294,10 @@ nodes:
 ```
 
 `type` is `system`, `app`, `process`, `natsServer`, or `prometheus`, and
-`period` is how often readings are taken, in seconds. `name` is the process name
-to watch and applies to a process node; values for all processes of that name
-are added together.
+`period` is how often readings are taken, in seconds, defaulting to 5 for system
+metrics and 120 for the other types. `name` is the process name to watch and
+applies to a process node; values for all processes of that name are added
+together.
 
 `uri`, `prefix`, `counterDelta`, and `maxSeries` apply to a prometheus node.
 `uri` is the endpoint to scrape, `counterDelta` publishes the change in each

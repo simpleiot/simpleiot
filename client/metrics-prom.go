@@ -64,14 +64,17 @@ const (
 // A collision renames rather than drops the sample; see promRename.
 var promReservedTypes = map[string]bool{
 	// Metrics config fields
-	data.PointTypeDescription:  true,
-	data.PointTypeType:         true,
-	data.PointTypeName:         true,
-	data.PointTypePeriod:       true,
-	data.PointTypeURI:          true,
-	data.PointTypePrefix:       true,
-	data.PointTypeCounterDelta: true,
-	data.PointTypeMaxSeries:    true,
+	data.PointTypeDescription:     true,
+	data.PointTypeType:            true,
+	data.PointTypeName:            true,
+	data.PointTypePeriod:          true,
+	data.PointTypeURI:             true,
+	data.PointTypePrefix:          true,
+	data.PointTypeCounterDelta:    true,
+	data.PointTypeMaxSeries:       true,
+	data.PointTypeRecordPolicy:    true,
+	data.PointTypeRecordPeriod:    true,
+	data.PointTypeRecordMinChange: true,
 
 	// node level points the manager and the UI depend on
 	data.PointTypeTag:             true,
