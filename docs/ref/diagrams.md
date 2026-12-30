@@ -210,6 +210,20 @@ Used in [Store](store.md#retention-and-durability).
 
 Used in [Store](store.md#trimming-when-space-runs-short).
 
+### Slope recording policy
+
+![a step, a peak, a bend, and an on and off value, each drawn closely from a few stored points](images/slope-shape.svg)
+
+![a steady, noisy signal, stored with the built-in settings and with a smallest change](images/slope-noise.svg)
+
+Used in [Store](store.md#storing-the-shape-of-a-signal). These two are drawn by
+a test rather than by hand, so they show what the filter does. After a change to
+the filter, run:
+
+```sh
+go test ./store/record -run SlopeGraphs -graphs
+```
+
 ### ADR-7: JetStream store
 
 ![node points in a stream](../adr/assets/node-stream.svg)

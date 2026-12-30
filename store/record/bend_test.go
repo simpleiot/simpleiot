@@ -6,17 +6,19 @@ import (
 	"time"
 )
 
+// rise is flat for 1000 s, then rises by 35 and levels off
+func rise(tau float64) func(float64) float64 {
+	return func(at float64) float64 {
+		if at < 1000 {
+			return 40
+		}
+		return 40 + 35*(1-math.Exp(-(at-1000)/tau))
+	}
+}
+
 // A reading that levels off, bends into a ramp, or drifts is stored closely
 // enough to draw, however long the period is
 func TestSlopeBend(t *testing.T) {
-	rise := func(tau float64) func(float64) float64 {
-		return func(at float64) float64 {
-			if at < 1000 {
-				return 40
-			}
-			return 40 + 35*(1-math.Exp(-(at-1000)/tau))
-		}
-	}
 	n := noise(0.1)
 	for _, c := range []struct {
 		name   string

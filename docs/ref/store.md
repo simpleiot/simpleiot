@@ -285,10 +285,19 @@ everything for a while.
 - **Each change of an on and off value** (0 and 1).
 - **One sample per `recordPeriod`**, so a graph has no long gaps.
 
+These are signals from the filter's tests, with the points it stores of them:
+
+![a step, a peak, a bend, and an on and off value, each drawn closely from a few stored points](images/slope-shape.svg)
+
 A change counts when it is more than the noise in the signal, which the filter
 learns over about 5 minutes, and more than 3% of the signal's range over about
 the last hour. Set `recordMinChange` to choose the size yourself; on and off
 values then follow it too.
+
+In a signal that is mostly noise, some of the larger swings are still stored. A
+smallest change above the size of the noise leaves them out:
+
+![a steady, noisy signal, stored with the built-in settings and with a smallest change](images/slope-noise.svg)
 
 - Points stored this way are unevenly spaced.
 - Text points are stored when they change.
