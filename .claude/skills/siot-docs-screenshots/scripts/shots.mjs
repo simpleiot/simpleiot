@@ -477,15 +477,11 @@ shot("provisioning", "user/images/provisioning.png", async (page, save) => {
 	await prov.getByRole("button", { name: "Collapse" }).first().click()
 })
 
-// ---- point-link.md, and the recording section of ui.md
-shot("point-link", "user/images/point-link.png", (page, save) =>
+// ---- function.md, and the recording section of ui.md
+shot("function-copy", "user/images/function-copy.png", (page, save) =>
 	detail(page, "System load to EC", save)
 )
-shot(
-	"point-link-expression",
-	"user/images/point-link-expression.png",
-	(page, save) => parentAndChild(page, "Highest load", "One minute", save)
-)
+shot("function", "user/images/function.png", (page, save) => detail(page, "Load summary", save))
 shot("recording", "user/images/recording.png", async (page, save) => {
 	const it = await open(page, "EC")
 	await row(it).getByText("Recording", { exact: true }).click()

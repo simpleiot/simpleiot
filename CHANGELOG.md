@@ -13,13 +13,10 @@ For more details or to discuss releases, please visit the
 
 ### Added
 
-- **A point link node copies points from one node to another**, such as
-  temperatures from a metrics node to an MCU. It can copy chosen keys, rename
-  them, and send the current values when it starts. See
-  [Point Link](docs/user/point-link.md).
-- **A point link can calculate a value from several points**, such as the
-  highest of three temperatures or a unit conversion, and write the result to a
-  node. See [Calculating a value](docs/user/point-link.md#calculating-a-value).
+- **A function node calculates points with a short script.** It can copy points
+  from one node to another, such as temperatures to an MCU, work out a value
+  from several inputs, keep totals, and control an output. See
+  [Function](docs/user/function.md).
 - **A recording policy on a node limits which of its points are stored**, in the
   history, the database, and on an upstream, while rules and dashboards still
   see every value. Store the average of each period, only changes, the shape of
@@ -47,8 +44,7 @@ For more details or to discuss releases, please visit the
   their period. See [System Metrics](docs/user/metrics.md#system-metrics).
 - **Points of nodes under a serial node are no longer sent to the MCU**
   (incompatible). They also no longer affect the serial link's own settings. Use
-  a [point link](docs/user/point-link.md) to send another node's points to an
-  MCU.
+  a [function](docs/user/function.md) to send another node's points to an MCU.
 
 ### Fixed
 

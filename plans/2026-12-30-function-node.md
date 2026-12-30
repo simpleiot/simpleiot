@@ -386,7 +386,8 @@ plain number is an error, so units are not mixed up by accident.
   unknown name is an error.
 - An input's time comes from the clock of the device that measured it, so
   `since(time_of("count"))` is only as good as the two clocks agree.
-  `inputMaxAge` has the same limit.
+  `inputMaxAge` counts from when the value arrived, so it does not have this
+  limit.
 
 **Keeping a time between runs.** An output with `outputTime` set holds a time.
 It is stored as an integer point in nanoseconds since 1970, so nothing is lost,
@@ -584,11 +585,11 @@ therefore cannot be named by these two points.
 
 ## Phase 5: Documentation
 
-- [ ] Replace `docs/user/point-link.md` with `docs/user/function.md`, built
+- [x] Replace `docs/user/point-link.md` with `docs/user/function.md`, built
       around the complete example, with the notes on memory and loops. Update
       the pages that link to it, `docs/ref/data.md`, and `CLAUDE.md`.
-- [ ] Update the screenshot demo, its shots, and the `siot-build` skill.
-- [ ] Rewrite the point link entries under Unreleased in `CHANGELOG.md` for the
+- [x] Update the screenshot demo, its shots, and the `siot-build` skill.
+- [x] Rewrite the point link entries under Unreleased in `CHANGELOG.md` for the
       function node.
 
 ## Incompatible changes

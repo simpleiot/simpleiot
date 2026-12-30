@@ -243,7 +243,7 @@ recordMinChange:
 
 A default or inherited policy applies to **samples**: the values a client
 publishes about its own nodes, points from an MCU, and copies made by a
-[point link](../user/point-link.md). What users, rules, and files write is a
+[function](../user/function.md). What users, rules, and files write is a
 **setting**, and is stored at once. A policy that names a point type, on the
 node itself, applies to both.
 

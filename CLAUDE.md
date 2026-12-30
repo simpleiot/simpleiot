@@ -102,6 +102,7 @@ siot_test_ui
 - `js/simpleiot-js/` - the browser client the Svelte UI bundles
 - `python/` - the `simpleiot` Python client, published to PyPI (see
   [Python client](python/README.md))
+- `script/` - the Starlark engine that runs the script of a function node
 - `modbus/` - Modbus protocol implementation
 - `network/` - Network management utilities
 
@@ -119,7 +120,7 @@ policy can limit them, and tags the config fields it writes itself with
 `record:"config"`. See
 [Samples and settings](docs/ref/client.md#samples-and-settings).
 
-Common client types: SerialDev, CanBus, Rule, PointLink, Db, SignalGenerator,
+Common client types: SerialDev, CanBus, Rule, Function, Db, SignalGenerator,
 Sync, Metrics, Modbus, OneWire, GPIO, IIO, Mqtt, Shelly, Particle, User,
 MsgService, etc.
 

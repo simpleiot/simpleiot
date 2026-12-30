@@ -319,34 +319,45 @@ nodes:
         load: change
       recordMinChange:
         load: 0.1
-  - pointLink:
+  - function:
       description: System load to EC
-      nodeID: system
-      pointType: metricSysLoad
-      pointKey: ["1", "5"]
-      destNodeID: EC
-      destPointType: load
-  - pointLink:
-      description: Highest load
-      expression: max(l1, l5) * 100
-      minInterval: 5
-      destNodeID: EC
-      destPointType: loadMax
-      children:
-        - pointLinkInput:
-            description: One minute
-            name: l1
-            nodeID: system
-            pointType: metricSysLoad
-            pointKey: "1"
-            maxAge: 30
-        - pointLinkInput:
-            description: Five minutes
-            name: l5
-            nodeID: system
-            pointType: metricSysLoad
-            pointKey: "5"
-            maxAge: 30
+      inputNode:
+        loads: system
+      inputType:
+        loads: metricSysLoad
+      inputKey:
+        loads: "*"
+      outputNode:
+        loads: EC
+      outputType:
+        loads: load
+      script: out.loads = pick(loads, "1", "5")
+  - function:
+      description: Load summary
+      period: 5
+      inputNode:
+        loads: system
+      inputType:
+        loads: metricSysLoad
+      inputKey:
+        loads: "*"
+      inputMaxAge:
+        loads: 30
+      inputValue:
+        limit: 80
+      outputNode:
+        highest: EC
+        busy: self
+      outputType:
+        highest: loadMax
+      units:
+        highest: "%"
+      outputSetting:
+        busy: 1
+      script: |
+        # the highest of the averages, as a percentage
+        out.highest = round(max(loads.values()) * 100, 1)
+        out.busy    = out.highest > limit
   - sync:
       description: upstream
       uri: wss://myserver.com

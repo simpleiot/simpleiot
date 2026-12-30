@@ -17,8 +17,8 @@ add values for all processes found.
 ![system-metrics](images/metrics-system.png)
 
 System metrics are read every 5 seconds by default, so rules,
-[point links](point-link.md), and the UI act on current values. The node stores
-far fewer points, as the default
+[functions](function.md), and the UI act on current values. The node stores far
+fewer points, as the default
 [recording policy](../ref/store.md#recording-policy) keeps the shape of each
 reading and one point at least every 10 minutes. To store every reading, set the
 default policy to **store all** in the node's **Recording** section.

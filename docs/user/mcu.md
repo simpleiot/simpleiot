@@ -27,7 +27,7 @@ as a download option.
 
 The MCU receives the points other nodes write to its serial node. To send it a
 reading from elsewhere in the tree, such as a temperature, use a
-[point link](point-link.md) with the serial node as the destination. When **Sync
+[function](function.md) with the serial node as the destination. When **Sync
 parent** is on, the MCU exchanges points with the serial node's parent, so make
 the parent the destination.
 

@@ -317,16 +317,15 @@ rather than from where the node sits: `modbus`, `modbusIo`, `oneWire`,
 `oneWireIO`, `shelly`, `shellyIo`, `gpio`, `gps`, `serialDev`, `canBus`,
 `particle`, `networkManager` and its children, `ntp`, `browser`, `update`,
 `provisioning`, `provisioningFile`, `sync`, `metrics`, `signalGenerator`,
-`mqtt`, `mqttSub`, and the `mqttDevice` and Sparkplug nodes an MQTT connection
-builds from the topics it sees.
+`function`, `mqtt`, `mqttSub`, and the `mqttDevice` and Sparkplug nodes an MQTT
+connection builds from the topics it sees.
 
 The rest take their meaning from where they sit, so several instances are
 meaningful and each one runs a client: `device`, `user`, `group`, `rule`,
-`condition`, `action`, `actionInactive`, `pointLink`, `pointLinkInput`,
-`variable`, `db`, `msgService`, and `file`. A `db` client records the subtree
-under its parent and a `msgService` client sees notifications raised under its
-parent, so mirroring one into a second group gives a second client doing a
-different and correct job.
+`condition`, `action`, `actionInactive`, `variable`, `db`, `msgService`, and
+`file`. A `db` client records the subtree under its parent and a `msgService`
+client sees notifications raised under its parent, so mirroring one into a
+second group gives a second client doing a different and correct job.
 
 A custom node type the system does not know carries no role and behaves as node
 types always have.
@@ -340,9 +339,9 @@ adding a client means deciding which side its node type belongs on.
 
 Separately from the primary role, some node types are found by walking down from
 their parent: a `modbusIo` through its `modbus` bus, a `condition` through its
-`rule`, a `pointLinkInput` through its `pointLink`. Moving one of these
-elsewhere leaves it where nothing looks for it, so the move is refused and
-mirroring is offered instead. `data.NodeTypeOwner` holds the table.
+`rule`. Moving one of these elsewhere leaves it where nothing looks for it, so
+the move is refused and mirroring is offered instead. `data.NodeTypeOwner` holds
+the table.
 
 ### Across sync boundaries
 

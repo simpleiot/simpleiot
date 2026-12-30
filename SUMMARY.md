@@ -24,7 +24,7 @@
   - [MCU Devices](docs/user/mcu.md)
   - [Metrics](docs/user/metrics.md)
   - [Particle.io](docs/user/particle.md)
-  - [Point Link](docs/user/point-link.md)
+  - [Function](docs/user/function.md)
   - [Rules](docs/user/rules.md)
   - [Shelly IoT](docs/user/shelly.md)
   - [Signal Generator](docs/user/signal-generator.md)
