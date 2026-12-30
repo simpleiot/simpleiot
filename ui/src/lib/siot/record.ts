@@ -15,6 +15,7 @@ export const recordPolicies = [
 	["none", "store none"],
 	["period", "one per period"],
 	["change", "changes"],
+	["slope", "steps, peaks, and valleys"],
 	["sample", "sample (use default or inherited)"],
 ] as const
 
@@ -152,6 +153,7 @@ export function describePolicy(p: RecordPolicy | undefined, id: string): string 
 			change:
 				(p.minChange > 0 ? `changes of ${String(p.minChange)} or more` : "any change") +
 				`, and ${every}`,
+			slope: `steps, peaks, and valleys, and ${every}`,
 		}[p.policy] ?? p.policy
 	return p.from.id === id ? what : `${what} (from ${description(p.from) || p.from.id})`
 }
@@ -169,7 +171,7 @@ export function ownPolicyTypes(node: Node): string[] {
 export function usesSettings(node: Node, key: string): { period: boolean; minChange: boolean } {
 	const policy = getText(node.points, PointType.RecordPolicy, key)
 	return {
-		period: policy === "period" || policy === "change",
-		minChange: policy === "change",
+		period: policy === "period" || policy === "change" || policy === "slope",
+		minChange: policy === "change" || policy === "slope",
 	}
 }

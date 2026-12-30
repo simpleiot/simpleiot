@@ -28,6 +28,9 @@ const (
 	// Change stores a sample that differs from the last one stored, and one
 	// per period
 	Change
+	// Slope stores the shape of a signal: its steps, peaks, and valleys,
+	// and one sample per period
+	Slope
 )
 
 // ParseMode returns the mode a recordPolicy value names. ok is false for a
@@ -42,6 +45,8 @@ func ParseMode(s string) (m Mode, ok bool) {
 		return Period, true
 	case data.PointValueRecordChange:
 		return Change, true
+	case data.PointValueRecordSlope:
+		return Slope, true
 	}
 	return All, false
 }
@@ -76,12 +81,17 @@ type Filter struct {
 	// bits of a hash of it
 	value   float64
 	numeric bool
+	// slope is only used by Slope, and nil until it has seen a number
+	slope *slopeState
 }
 
 // Add returns the points to store now that sample p has arrived, in the order
 // to write them. When p itself is stored it is the last one; when it is not,
 // the caller holds it and stores it once Due reports true.
 func (f *Filter) Add(s Settings, p data.Point, now time.Time) data.Points {
+	if s.Mode == Slope {
+		return f.addSlope(s, p, now)
+	}
 	if f.storedAt == 0 || f.Due(s, now) || (s.Mode == Change && f.changed(s, p)) {
 		f.Stored(p, now)
 		return data.Points{p}
@@ -108,6 +118,11 @@ func (f *Filter) age(now time.Time) time.Duration {
 func (f *Filter) Stored(p data.Point, now time.Time) {
 	f.storedAt = now.UnixNano()
 	f.value, f.numeric = summary(p)
+	if f.slope != nil {
+		st := *f.slope
+		st.restart(sample{p.Time.UnixNano(), f.value})
+		f.slope = &st
+	}
 }
 
 func (f *Filter) changed(s Settings, p data.Point) bool {

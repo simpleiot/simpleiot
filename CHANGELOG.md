@@ -19,8 +19,8 @@ For more details or to discuss releases, please visit the
   [Point Link](docs/user/point-link.md).
 - **A recording policy on a node limits which of its points are stored**, in the
   history, the database, and on an upstream, while rules and dashboards still
-  see every value. Store one value per period, only changes, or nothing, for a
-  node or everything below it. See
+  see every value. Store one value per period, only changes, the shape of a
+  signal, or nothing, for a node or everything below it. See
   [Recording policy](docs/ref/store.md#recording-policy).
 
 ### Changed

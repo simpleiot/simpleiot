@@ -255,6 +255,7 @@ const (
 	PointValueRecordNone   = "none"
 	PointValueRecordPeriod = "period"
 	PointValueRecordChange = "change"
+	PointValueRecordSlope  = "slope"
 	// PointValueRecordSample says points of a type are samples, and leaves
 	// how many are stored to the node's default or a policy above it.
 	PointValueRecordSample = "sample"

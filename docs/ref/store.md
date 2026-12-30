@@ -202,11 +202,11 @@ stored.
 The [database client](../user/database.md) and [sync](sync.md) read from
 JetStream, so one policy covers the store, the database, and any upstream.
 
-| Point             | Meaning                                                          |
-| ----------------- | ---------------------------------------------------------------- |
-| `recordPolicy`    | One of the values below                                          |
-| `recordPeriod`    | Seconds between stored points, or the longest gap. Default 60.   |
-| `recordMinChange` | Smallest change to store, in the units of the point. Default any |
+| Point             | Meaning                                                                           |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `recordPolicy`    | One of the values below                                                           |
+| `recordPeriod`    | Seconds between stored points, or the longest gap. Default 60.                    |
+| `recordMinChange` | Smallest change to store, in the units of the point. Unset lets the policy decide |
 
 | `recordPolicy` | Stores                                                      |
 | -------------- | ----------------------------------------------------------- |
@@ -214,6 +214,7 @@ JetStream, so one policy covers the store, the database, and any upstream.
 | `none`         | Nothing                                                     |
 | `period`       | One point per `recordPeriod`                                |
 | `change`       | A change of `recordMinChange`, and one per `recordPeriod`   |
+| `slope`        | Steps, peaks, and valleys, and one per `recordPeriod`       |
 | `sample`       | The node's default or an inherited policy, else every point |
 
 The key of each point is the point type it applies to. Key `0` is the default
@@ -260,11 +261,30 @@ lowest ID applies and the store logs the conflict.
 These points are always stored: points of a node another instance owns, deleted
 points, and the policy points themselves.
 
+### Storing the shape of a signal
+
+`slope` suits a reading that is sampled often and mostly steady, such as a
+temperature. It stores few points and keeps:
+
+- **Steps.** When a value changes much faster than it has lately, the samples on
+  both sides are stored.
+- **Peaks and valleys.** When a signal turns back, its highest or lowest sample
+  is stored with its own timestamp.
+- **One sample per `recordPeriod`**, so a graph has no long gaps.
+
+A change counts when it stands out from the noise in the signal, which the
+filter learns over about 5 minutes. Set `recordMinChange` to choose the size
+yourself. A reading that levels off gradually is stored at the end of the
+period, so a line drawn between stored points can cut that corner.
+
+Points stored this way are unevenly spaced. Text points are stored when they
+change.
+
 ### Skipped samples
 
-With `period` and `change`, the store holds the newest skipped sample and writes
-it when the period ends or the instance shuts down cleanly. A crash can lose one
-period of samples.
+With `period`, `change`, and `slope`, the store holds the newest skipped sample
+and writes it when the period ends or the instance shuts down cleanly. A crash
+can lose one period of samples.
 
 - After a restart, a node shows its last stored value until a new point arrives.
   With `none` it shows nothing.

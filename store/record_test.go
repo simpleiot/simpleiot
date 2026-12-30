@@ -14,6 +14,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/simpleiot/simpleiot/client"
 	"github.com/simpleiot/simpleiot/data"
+	"github.com/simpleiot/simpleiot/store/record"
 )
 
 // recordRig drives a store's recording policies with a clock the test sets
@@ -484,10 +485,37 @@ func TestRecordStateStream(t *testing.T) {
 	}
 }
 
+// A peak is stored late, with its own time, and the newest sample stays the
+// current value, including after a restart.
+func TestRecordSlope(t *testing.T) {
+	r := newRecordRig(t)
+	r.edge("n", r.root, "variable")
+	r.policy("n", "", "slope")
+	r.sendPoint("n", data.NewPointFloat(data.PointTypeRecordMinChange, "", 3), "")
+	r.period("n", "", 240)
+	for _, v := range []float64{10, 12, 14, 16, 15, 14, 12} {
+		r.now = r.now.Add(5 * time.Second)
+		r.sample("n", "temp", v)
+	}
+	r.expect("n", "temp", 10, 16, 12)
+	if v := r.current("n", "temp"); v != 12 {
+		t.Errorf("current value %v, want 12", v)
+	}
+	r.waitState("n", "temp", 12)
+
+	db, err := NewJetStreamDb(r.db.nc, "", JsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.db = db
+	if v := r.current("n", "temp"); v != 12 {
+		t.Errorf("current value %v after a restart, want 12", v)
+	}
+}
+
 // TestRecordMemory reports the memory 10,000 filters take. About 1 MB is
-// expected.
+// expected without the state of the slope filter.
 func TestRecordMemory(t *testing.T) {
-	r := newRecorder()
 	heap := func() uint64 {
 		// twice, so what earlier tests left behind is gone
 		runtime.GC()
@@ -497,6 +525,19 @@ func TestRecordMemory(t *testing.T) {
 		return m.HeapAlloc
 	}
 
+	for _, c := range []struct {
+		mode  record.Mode
+		limit int64
+	}{{record.Change, 1.5e6}, {record.Slope, 4e6}} {
+		used := recordMemory(newRecorder(), heap, c.mode)
+		t.Logf("10000 filters of mode %v use %v kB", c.mode, used/1000)
+		if used > c.limit {
+			t.Errorf("filters of mode %v use %v bytes", c.mode, used)
+		}
+	}
+}
+
+func recordMemory(r *recorder, heap func() uint64, mode record.Mode) int64 {
 	const points = 10000
 	keys := make([]pointID, 100)
 	for i := range keys {
@@ -507,24 +548,29 @@ func TestRecordMemory(t *testing.T) {
 		ids[i] = fmt.Sprint("node", i)
 	}
 
+	now := time.Now()
+	p := data.NewPointFloat("temp", "", 1)
+	p.Time = now
+	settings := record.Settings{Mode: mode, Period: time.Hour}
+
 	before := heap()
 	for _, id := range ids {
 		for _, k := range keys {
-			r.put(id, k, recordEntry{})
+			var e recordEntry
+			e.filter.Add(settings, p, now)
+			r.put(id, k, e)
 		}
 	}
 	used := int64(heap()) - int64(before)
 	runtime.KeepAlive(ids)
 	runtime.KeepAlive(keys)
-	t.Logf("%v filters use %v kB", r.count(), used/1000)
-	if used > 3e6 {
-		t.Errorf("filters use %v bytes", used)
-	}
+	runtime.KeepAlive(r)
+	return used
 }
 
 func BenchmarkRecordNodePoints(b *testing.B) {
 	for _, c := range []struct{ name, policy string }{
-		{"NoPolicy", ""}, {"All", "all"}, {"Period", "period"}, {"None", "none"},
+		{"NoPolicy", ""}, {"All", "all"}, {"Period", "period"}, {"Slope", "slope"}, {"None", "none"},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			ns, nc := newTestNatsServer(b, b.TempDir())
