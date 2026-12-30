@@ -309,6 +309,44 @@ nodes:
       type: process
       name: firefox
       period: 5
+  - variable:
+      description: EC
+      variableType: number
+      value: 42
+      units: C
+      recordPolicy:
+        "0": slope
+        load: change
+      recordMinChange:
+        load: 0.1
+  - pointLink:
+      description: System load to EC
+      nodeID: system
+      pointType: metricSysLoad
+      pointKey: ["1", "5"]
+      destNodeID: EC
+      destPointType: load
+  - pointLink:
+      description: Highest load
+      expression: max(l1, l5) * 100
+      minInterval: 5
+      destNodeID: EC
+      destPointType: loadMax
+      children:
+        - pointLinkInput:
+            description: One minute
+            name: l1
+            nodeID: system
+            pointType: metricSysLoad
+            pointKey: "1"
+            maxAge: 30
+        - pointLinkInput:
+            description: Five minutes
+            name: l5
+            nodeID: system
+            pointType: metricSysLoad
+            pointKey: "5"
+            maxAge: 30
   - sync:
       description: upstream
       uri: wss://myserver.com

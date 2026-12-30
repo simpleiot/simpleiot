@@ -151,6 +151,26 @@ If you have mirrors that were created before this behavior existed, they keep
 working the way they did. To bring one up to date, remove the mirror and mirror
 it again from the node where it lives.
 
+## Recording and field mode
+
+The **Recording** section of an open node shows what is stored in history for
+the node and which node sets that policy. Live values are not affected.
+
+- **Default for readings** applies to the node's readings and to the nodes below
+  it. `inherited` follows the nodes above, or the built-in policy.
+- **Add policy** sets a policy for one point type.
+- A **recording policy** badge marks a node that sets its own. Hover over it to
+  see the policies.
+
+**Field mode** stores every point of a node and the nodes below it for 15
+minutes, to graph a signal in full while debugging. A badge shows the time left,
+and pressing the button again stops it.
+
+![a node with its own recording policies and field mode on](images/recording.png)
+
+See [Recording policy](../ref/store.md#recording-policy) for what each choice
+stores, and [Field mode](../ref/store.md#field-mode) for its limits.
+
 ## Raw Node View
 
 If a node is expanded, a raw node button is available that allows you to view

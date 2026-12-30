@@ -477,6 +477,29 @@ shot("provisioning", "user/images/provisioning.png", async (page, save) => {
 	await prov.getByRole("button", { name: "Collapse" }).first().click()
 })
 
+// ---- point-link.md, and the recording section of ui.md
+shot("point-link", "user/images/point-link.png", (page, save) =>
+	detail(page, "System load to EC", save)
+)
+shot(
+	"point-link-expression",
+	"user/images/point-link-expression.png",
+	(page, save) => parentAndChild(page, "Highest load", "One minute", save)
+)
+shot("recording", "user/images/recording.png", async (page, save) => {
+	const it = await open(page, "EC")
+	await row(it).getByText("Recording", { exact: true }).click()
+	await row(it).getByRole("button", { name: "Field mode" }).click()
+	const stop = row(it).getByRole("button", { name: /^Stop field mode/ })
+	await stop.waitFor()
+	// off the button, so its hover style is not in the image
+	await page.mouse.move(0, 0)
+	await page.waitForTimeout(300)
+	await row(it).screenshot({ path: save })
+	await stop.click()
+	await close(page, "EC")
+})
+
 // ---- dashboards.md: the Overview from testdata/dashboard-demo.yaml, which
 // capture.sh imports as well. Last, so the trends have some history.
 shot(

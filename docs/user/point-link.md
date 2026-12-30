@@ -18,6 +18,8 @@ Add a **Point Link** node under a device or a group:
   when the link starts, is enabled, or is given another source or destination.
 - **Disabled**: stops copying.
 
+![a point link that copies the system load to a variable](images/point-link.png)
+
 A copy with the same type and key as one of the destination's own points
 overwrites it. Set a destination type when the names could collide.
 
@@ -37,6 +39,8 @@ On the link, set the destination node and **Destination Type**. The result is
 calculated when any input changes, at most once each **Shortest interval (s)**
 if that is set. When an input is missing or too old, or the result is not a
 number, nothing is written and the link shows the reason.
+
+![a point link with an expression and one of its inputs](images/point-link-expression.png)
 
 | Part       | Accepted                                                                                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
