@@ -141,13 +141,16 @@ func (sioc *ShellyIOClient) Run() error {
 	}
 
 	poll := func() {
-		points, err := sioc.config.GetStatus()
+		points, comps, err := sioc.config.status()
 		if err != nil {
 			log.Printf("Error getting status for %v: %v\n", sioc.config.Description, err)
 			shellyError()
 			return
 		}
 		shellyCommOK()
+		// Every read refreshes the component list, so a device that did not
+		// answer when the client started can still be driven once it does.
+		sioc.comps = comps
 		sioc.publish(points)
 		sioc.applySets()
 	}
@@ -180,11 +183,12 @@ func (sioc *ShellyIOClient) Run() error {
 
 		syncConfig()
 
-		// Learn what the device is made of. A device that is not answering
-		// yet is asked again on the next poll.
-		sioc.syncComps()
-
-		if !pushed {
+		// Learn what the device is made of. A polled device learns it from
+		// each poll; a device that pushes its status learns it from the first
+		// full status, should this request fail.
+		if pushed {
+			sioc.syncComps()
+		} else {
 			poll()
 		}
 	}

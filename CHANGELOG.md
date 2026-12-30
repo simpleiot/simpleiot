@@ -46,6 +46,10 @@ For more details or to discuss releases, please visit the
 
 ### Fixed
 
+- **A Gen1 Shelly device that was unreachable when Simple IoT started now
+  responds to commands once it is back.** Before, it showed its state but
+  ignored rules and the UI until Simple IoT was restarted, which could happen
+  after a reboot when Simple IoT started before the network.
 - **An exported node file can be imported again when a point has a key such as
   `0` beside named keys.** The quotes the export puts around such a key were
   read as part of the key.

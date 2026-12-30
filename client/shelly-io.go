@@ -633,36 +633,32 @@ func (sio *ShellyIo) SetName(name string) error {
 // A Gen2 or later device answers the whole device in one request, so this does
 // not depend on knowing which components the model has.
 func (sio *ShellyIo) GetStatus() (data.Points, error) {
-	if sio.Gen() >= ShellyGen2 {
-		var status map[string]json.RawMessage
-		if err := sio.rpc("Shelly.GetStatus", nil, &status); err != nil {
-			return nil, err
-		}
-		return shellyPointsFromStatus(status), nil
-	}
-
-	var status shellyGen1Status
-	if err := sio.gen1Get("status", nil, &status); err != nil {
-		return nil, err
-	}
-	return status.toPoints(), nil
+	points, _, err := sio.status()
+	return points, err
 }
 
 // components returns the components the device reports.
 func (sio *ShellyIo) components() ([]shellyComp, error) {
+	_, comps, err := sio.status()
+	return comps, err
+}
+
+// status reads the device once and returns both its points and the components
+// it reports, so a caller that polls also keeps its component list current.
+func (sio *ShellyIo) status() (data.Points, []shellyComp, error) {
 	if sio.Gen() >= ShellyGen2 {
 		var status map[string]json.RawMessage
 		if err := sio.rpc("Shelly.GetStatus", nil, &status); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return shellyCompsFromStatus(status), nil
+		return shellyPointsFromStatus(status), shellyCompsFromStatus(status), nil
 	}
 
 	var status shellyGen1Status
 	if err := sio.gen1Get("status", nil, &status); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return status.comps(), nil
+	return status.toPoints(), status.comps(), nil
 }
 
 // SetOnOff turns a component on or off.
