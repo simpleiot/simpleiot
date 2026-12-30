@@ -33,6 +33,7 @@ require (
 	github.com/warthog618/go-gpiocdev v0.10.0
 	go.bug.st/serial v1.8.0
 	go.einride.tech/can v0.17.0
+	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/crypto v0.62.0
 	golang.org/x/lint v0.0.0-20241112194109-818c5a804067
 	google.golang.org/protobuf v1.36.12
