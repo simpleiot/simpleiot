@@ -73,7 +73,7 @@
 {#snippet policy(key: string)}
 	{@const uses = usesSettings(ctx.node, key)}
 	{@const isDefault = key === "0"}
-	{@const title = isDefault ? "Default for readings" : key}
+	{@const title = isDefault ? "Default for samples" : key}
 	<div class="policy" role="group" aria-label="Policy: {title}">
 		<div class="title">
 			<span>{title}</span>
@@ -121,6 +121,10 @@
 			{#if failed}
 				<p class="error">The nodes above could not be read, so an inherited policy is not shown.</p>
 			{/if}
+			<p class="hint">
+				Samples are values a client reports, such as a temperature. Settings are always stored; to
+				limit one, add a policy for its point type.
+			</p>
 			{@render policy("0")}
 			{#each named as type (type)}
 				{@render policy(type)}
@@ -191,8 +195,13 @@
 	}
 
 	.effect,
+	.hint,
 	ul {
 		color: var(--muted);
+	}
+
+	.hint {
+		margin: 0;
 	}
 
 	ul {

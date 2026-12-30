@@ -31,11 +31,11 @@ For more details or to discuss releases, please visit the
 
 ### Changed
 
-- **Readings are stored by their shape, not every one** (incompatible). Steps,
+- **Samples are stored by their shape, not every one** (incompatible). Steps,
   peaks, bends, and on/off changes are kept, and one point at least every 10
   minutes, in the history, the database, and on an upstream. Rules and
   dashboards still see every value, and settings are all stored. To store every
-  reading as before, set the recording policy of the root node to `all`. See
+  sample as before, set the recording policy of the root node to `all`. See
   [Recording policy](docs/ref/store.md#recording-policy).
 - **GPS nodes store fewer fixes** (incompatible). A fix is stored each 50
   meters, at each turn, and at least once a minute, so a parked receiver no

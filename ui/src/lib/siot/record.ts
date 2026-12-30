@@ -20,7 +20,7 @@ export const recordPolicies = [
 	["period", "average per period"],
 	["change", "changes"],
 	["slope", "shape (steps, peaks, bends)"],
-	["sample", "treat as a reading"],
+	["sample", "treat as samples"],
 ] as const
 
 // defaultPolicies are those a node's default can be

@@ -156,9 +156,12 @@ it again from the node where it lives.
 The **Recording** section of an open node shows what is stored in history for
 the node and which node sets that policy. Live values are not affected.
 
-- **Default for readings** applies to the node's readings and to the nodes below
-  it. `inherited` follows the nodes above, or the built-in policy.
-- **Add policy** sets a policy for one point type.
+- **Default for samples** applies to the values the node's client reports, and
+  to the nodes below it. `inherited` follows the nodes above, or the built-in
+  policy.
+- **Add policy** sets a policy for one point type. Settings are always stored
+  unless you add one for them. Choose `treat as samples` for a type that another
+  program or a rule writes often, and it follows the default.
 - A **recording policy** badge marks a node that sets its own. Hover over it to
   see the policies.
 

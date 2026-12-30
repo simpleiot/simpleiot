@@ -219,9 +219,9 @@ JetStream, so one policy covers the store, the database, and any upstream.
 | `period`       | average per period          | The average of the samples in each `recordPeriod`, at the time of the newest |
 | `change`       | changes                     | A change of `recordMinChange`, and one per `recordPeriod`                    |
 | `slope`        | shape (steps, peaks, bends) | Steps, turns, and bends, and one per `recordPeriod`                          |
-| `sample`       | treat as a reading          | The node's default or an inherited policy, or the built-in one               |
+| `sample`       | treat as samples            | The node's default or an inherited policy, or the built-in one               |
 
-`period` averages readings only. For text, on and off values (0 and 1), and
+`period` averages samples only. For text, on and off values (0 and 1), and
 settings, it stores the newest value. For other numbers that stand for a state,
 use `change`. Live values are not averaged, but an upstream, and a node after a
 restart, show the stored average.
@@ -241,7 +241,7 @@ recordMinChange:
 
 ### Samples and settings
 
-A default or inherited policy applies to **samples**: the readings a client
+A default or inherited policy applies to **samples**: the values a client
 publishes about its own nodes, points from an MCU, and copies made by a
 [point link](../user/point-link.md). What users, rules, and files write is a
 **setting**, and is stored at once. A policy that names a point type, on the
