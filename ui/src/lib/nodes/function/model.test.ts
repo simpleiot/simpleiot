@@ -69,6 +69,12 @@ describe("function inputs and outputs", () => {
 		expect(m.outputText(t, "at")).toBe(new Date(time).toLocaleString())
 	})
 
+	test("says which options are set", () => {
+		expect(m.optionsText(f, "total")).toBe("Options")
+		const o = node([newValue("outputInitial", "total", 0), newValue("outputRepeat", "total", 1)])
+		expect(m.optionsText(o, "total")).toBe("Options: starts at 0, sent on every run")
+	})
+
 	test("checks names", () => {
 		expect(m.checkName("over_since", [])).toBe("")
 		expect(m.checkName("a", ["a"])).toMatch("already")

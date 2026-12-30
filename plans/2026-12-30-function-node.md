@@ -578,9 +578,9 @@ therefore cannot be named by these two points.
 
 ## Phase 4: User interface
 
-- [ ] The full form, replacing the minimal editor from phase 2.
-- [ ] A function's outputs in the point pickers and dashboard widgets.
-- [ ] Check in a browser: a copy, a formula, and the complete example.
+- [x] The full form, replacing the minimal editor from phase 2.
+- [x] A function's outputs in the point pickers and dashboard widgets.
+- [x] Check in a browser: a copy, a formula, and the complete example.
 
 ## Phase 5: Documentation
 

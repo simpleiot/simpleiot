@@ -3,7 +3,14 @@
 // output's name is also the type of the points that hold its value.
 
 import { pointTypes, type Node } from "#lib/siot/node.ts"
-import { get, newText, newTombstone, newValue, type Point } from "#lib/siot/point.ts"
+import {
+	blankMagicValue,
+	get,
+	newText,
+	newTombstone,
+	newValue,
+	type Point,
+} from "#lib/siot/point.ts"
 import { PointType, PointValue } from "#lib/siot/schema.ts"
 
 const inputNodeTypes: readonly string[] = [
@@ -139,4 +146,21 @@ export function outputText(node: Node, name: string): string {
 		.sort((a, b) => (a.key < b.key ? -1 : 1))
 		.map((p) => `${p.key}: ${show(p)}`)
 		.join(", ")
+}
+
+// optionsText names the options set for an output, to show while they are folded
+export function optionsText(node: Node, name: string): string {
+	const point = (type: string) => {
+		const p = get(node.points, type, name)
+		return p && live(p) ? p : undefined
+	}
+	const initial = point(PointType.OutputInitial)
+	const start = initial && (initial.text !== "" ? initial.text : String(initial.value))
+	const set = [
+		...(start && initial.text !== blankMagicValue ? [`starts at ${start}`] : []),
+		...(point(PointType.OutputSetting)?.value === 1 ? ["every change is stored"] : []),
+		...(point(PointType.OutputRepeat)?.value === 1 ? ["sent on every run"] : []),
+		...(point(PointType.OutputTime)?.value === 1 ? ["holds a time"] : []),
+	]
+	return set.length > 0 ? `Options: ${set.join(", ")}` : "Options"
 }

@@ -19,6 +19,7 @@
 		addOutput,
 		inputNames,
 		isValue,
+		optionsText,
 		outputNames,
 		outputText,
 		removeInput,
@@ -133,10 +134,15 @@
 				pointTypes={(n: Node) => registry.pointTypes(n)}
 			/>
 			<TextInput type={PointType.Units} key={name} label="Units" />
-			<ValueInput type={PointType.OutputInitial} key={name} label="Initial value" />
-			<CheckboxInput type={PointType.OutputSetting} key={name} label="Store every change" />
-			<CheckboxInput type={PointType.OutputRepeat} key={name} label="Send on every run" />
-			<CheckboxInput type={PointType.OutputTime} key={name} label="Holds a time" />
+			<details>
+				<summary>{optionsText(node, name)}</summary>
+				<div class="options">
+					<ValueInput type={PointType.OutputInitial} key={name} label="Initial value" />
+					<CheckboxInput type={PointType.OutputSetting} key={name} label="Store every change" />
+					<CheckboxInput type={PointType.OutputRepeat} key={name} label="Send on every run" />
+					<CheckboxInput type={PointType.OutputTime} key={name} label="Holds a time" />
+				</div>
+			</details>
 		</Box>
 	{/each}
 	<AddName
@@ -154,6 +160,18 @@
 <style>
 	h4 {
 		margin: 8px 0 0;
+	}
+
+	summary {
+		cursor: pointer;
+		color: var(--muted);
+	}
+
+	.options {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding-top: 6px;
 	}
 
 	.error {
