@@ -24,11 +24,13 @@ An **input** has the name the script uses for it, and comes from:
 
 - **a node**: choose the node, the **Point Type**, and the **Point Key**. The
   key `*` gives the script a [set](#sets) with every key.
-- **a value** entered here, such as a target temperature. A rule can change it
-  by setting the point type `inputValue` with the input's name as the key.
+- **a value** entered here, such as a target temperature. A
+  [rule](rules.md#set-node-point) can change it by setting the point type
+  `inputValue` with the input's name as the key.
 
 An **output** is what the script assigns to `out.name`. It is stored on the
-function as a point whose type is that name, so a rule, a dashboard, or another
+function as a point whose type is that name, so a
+[rule condition](rules.md#node-state), a [dashboard](dashboards.md), or another
 function can use it. Choose a node under **Also send to** to write it there too.
 
 Other settings:

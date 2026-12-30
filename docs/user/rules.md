@@ -12,6 +12,9 @@ for a demo:
 Rules are composed of one or more conditions and actions. All conditions must be
 true for the rule to be active.
 
+To calculate a value rather than act on one, use a [function](function.md). A
+condition can watch its outputs, such as the highest of several temperatures.
+
 Node point changes cause rules of any parent node in the tree to be run. This
 allows general rules to be written higher in the tree that are common for all
 device nodes (for instance device offline).
@@ -177,6 +180,9 @@ one rule handled both the on and off states. This also allows the rules logic to
 be stateful. If you don't need hysteresis or complex state, the rule "inactive
 action" can be used, which allows the rule to take action when it goes both
 active and inactive.
+
+To change a value entered on a [function](function.md), such as a target
+temperature, set its `inputValue` point with the name of the input as the key.
 
 ### Play audio
 
