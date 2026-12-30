@@ -16,8 +16,8 @@ For more details or to discuss releases, please visit the
 - **A function node calculates points with a short script.** It can copy points
   from one node to another, such as temperatures to an MCU, work out a value
   from several inputs, keep totals, and control an output. A timer, an edge
-  trigger, or a counter is one line with `held`, `rising`, `falling`, and
-  `counter`. See [Function](docs/user/function.md).
+  trigger, or a counter is one line with `held`, `rising`, and `falling`. See
+  [Function](docs/user/function.md).
 - **A point can hold a time as its value**, such as when an alarm condition
   started. A function's script stores one by assigning it to an output, a
   Sparkplug date and time metric arrives as one, and the JavaScript and Python

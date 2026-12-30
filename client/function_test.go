@@ -483,16 +483,16 @@ func TestFunctionTime(t *testing.T) {
 	r.waitValue("fn", "same", "0", 1)
 }
 
-// What held and counter remember is stored on the function, so a restart
-// continues: the count is not taken again, and the time already held counts
+// What held and rising remember is stored on the function, so a restart
+// continues: the start is not counted again, and the time already held counts
 func TestFunctionRemembers(t *testing.T) {
 	r := newFnRig(t)
 	r.variable("src", r.root.ID)
 	r.send("src", "temp", "", 1)
 	r.function(client.Function{Period: 0.1,
-		Script:    "out.starts = counter(\"starts\", a > 0)\nout.alarm = held(\"high\", a > 0, 300 * time.millisecond)",
+		Script:    "out.starts += rising(\"on\", a > 0)\nout.alarm = held(\"high\", a > 0, 300 * time.millisecond)",
 		InputNode: m{"a": "src"}, InputType: m{"a": "temp"},
-		OutputNode: m{"starts": "self", "alarm": "self"}})
+		OutputNode: m{"starts": "self", "alarm": "self"}, OutputInitial: map[string]float64{"starts": 0}})
 	r.waitValue("fn", "starts", "0", 1)
 	r.waitValue("fn", "alarm", "0", 1)
 
@@ -500,8 +500,8 @@ func TestFunctionRemembers(t *testing.T) {
 	if v, err := since.ValueTime(); err != nil || time.Since(v) > time.Minute {
 		t.Errorf("held remembers %v, %v", since, err)
 	}
-	if p := r.point("fn", data.PointTypeFunctionState, "starts"); p.Val() != 1 {
-		t.Errorf("counter remembers %v", p)
+	if p := r.point("fn", data.PointTypeFunctionState, "on"); p.Val() != 1 {
+		t.Errorf("rising remembers %v", p)
 	}
 
 	r.send("fn", data.PointTypeDisabled, "", 1)
@@ -522,6 +522,13 @@ func TestFunctionRemembers(t *testing.T) {
 	r.send("src", "temp", "", 2)
 	r.waitValue("fn", "starts", "0", 2)
 	r.waitValue("fn", "alarm", "0", 1)
+
+	// the count is an output, so someone else can set it back
+	r.send("fn", "starts", "", 0)
+	r.send("src", "temp", "", 0)
+	r.waitValue("fn", "alarm", "0", 0)
+	r.send("src", "temp", "", 3)
+	r.waitValue("fn", "starts", "0", 1)
 }
 
 func TestFunctionInterval(t *testing.T) {

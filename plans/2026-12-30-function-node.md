@@ -59,6 +59,7 @@ has lasted 5 minutes.
       temps: temp # the point type to write on EC, with the same keys
     outputInitial:
       runtime: 0 # value before the first run
+      starts: 0 # the same
     outputRepeat:
       fan: 1 # sent on every run, so the MCU has it again after it restarts
     units:
@@ -88,7 +89,7 @@ has lasted 5 minutes.
       running = out.fan > 20
       if running:
           out.runtime += dt / 3600     # hours
-      out.starts = counter("starts", running)
+      out.starts += rising("fan_on", running)
 
       # an alarm after 5 minutes without data, or too far above the target
       out.alarm = held("over", not fresh or too_hot, 5 * time.minute)
@@ -130,20 +131,20 @@ is text or a number. There is no JSON.
 
 ### The script
 
-| Line                                               | What it does                                                                                                            |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `def recent(name, values, max_age):`               | A [helper function](#helper-functions). It lists the values whose timestamp is recent enough.                           |
-| `fresh = recent("temps", temps, 30 * time.second)` | The temperatures from the last 30 s. A plain name is a working value, gone when the run ends.                           |
-| `if fresh:`                                        | True when at least one value is recent enough.                                                                          |
-| `hottest = max(fresh)`                             | Another working value, used on the next three lines.                                                                    |
-| `too_hot = hottest - target > 5`                   | Set in both branches, so the alarm can use it either way.                                                               |
-| `out.hottest = hottest`                            | Sets an output. With no recent values it is not assigned, so it keeps its old value and time.                           |
-| `out.fan = 100`                                    | What to do without data.                                                                                                |
-| `out.temps = temps`                                | Copies every key, including ones that appear later. Only keys that changed are sent, so an old value is not sent again. |
-| `running = out.fan > 20`                           | Reads back an output, here the value set earlier in this run.                                                           |
-| `out.runtime += dt / 3600`                         | Adds to the value from the last run, so the output is also memory.                                                      |
-| `counter("starts", running)`                       | Counts the runs where `running` turns on. `"starts"` names where the count is kept.                                     |
-| `held("over", ..., 5 * time.minute)`               | True once the condition has been on for 5 minutes without a break. It remembers when the condition started.             |
+| Line                                               | What it does                                                                                                                |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `def recent(name, values, max_age):`               | A [helper function](#helper-functions). It lists the values whose timestamp is recent enough.                               |
+| `fresh = recent("temps", temps, 30 * time.second)` | The temperatures from the last 30 s. A plain name is a working value, gone when the run ends.                               |
+| `if fresh:`                                        | True when at least one value is recent enough.                                                                              |
+| `hottest = max(fresh)`                             | Another working value, used on the next three lines.                                                                        |
+| `too_hot = hottest - target > 5`                   | Set in both branches, so the alarm can use it either way.                                                                   |
+| `out.hottest = hottest`                            | Sets an output. With no recent values it is not assigned, so it keeps its old value and time.                               |
+| `out.fan = 100`                                    | What to do without data.                                                                                                    |
+| `out.temps = temps`                                | Copies every key, including ones that appear later. Only keys that changed are sent, so an old value is not sent again.     |
+| `running = out.fan > 20`                           | Reads back an output, here the value set earlier in this run.                                                               |
+| `out.runtime += dt / 3600`                         | Adds to the value from the last run, so the output is also memory.                                                          |
+| `out.starts += rising("fan_on", running)`          | `rising` is 1 on the run where `running` turns on, so this counts starts. `"fan_on"` names where it remembers the last run. |
+| `held("over", ..., 5 * time.minute)`               | True once the condition has been on for 5 minutes without a break. It remembers when the condition started.                 |
 
 `dt` is the number of seconds since the last run, and `now` is the time this run
 started. `period: 5` runs the script every 5 s even when no temperature changes,
@@ -348,8 +349,7 @@ documentation has to say:
 - An output that the script compares with the last run should be a setting
   (`outputSetting`). Stored as a sample, it can be out of date after a restart,
   and the script then acts on a change that did not happen. `held`, `rising`,
-  `falling`, and `counter` cover the common cases and store their own memory
-  this way.
+  and `falling` cover the common cases and store their own memory this way.
 
 ### Time
 
@@ -423,17 +423,20 @@ A script cannot set the timestamp of an output; see
 Scripts are [Starlark](https://github.com/google/starlark-go), a small Python
 dialect. It has no access to files or the network. We add `out`, `dt`, `now`,
 `time_of`, `since`, `clamp`, `sum`, `avg`, `round`, `pick`, `held`, `rising`,
-`falling`, `counter`, and the `math` and `time` modules that come with it.
-`load` is not available.
+`falling`, and the `math` and `time` modules that come with it. `load` is not
+available.
 
-**Functions with memory.** `held(name, x, duration)`, `rising(name, x)`,
-`falling(name, x)`, and `counter(name, x, reset=False)` are the on-delay timer,
-edge triggers, and up counter of IEC 61131-3, an idea taken from
-[nautilus](https://github.com/joyautomation/nautilus). Each call names where its
-memory is kept: a `functionState` point on the function with that name as the
-key, written as a setting so a restart continues from it. A name may be used
-once in a run. A counter also keeps the input it last saw, under the name with
-`/in` added.
+**Functions with memory.** `held(name, x, duration)`, `rising(name, x)`, and
+`falling(name, x)` are the on-delay timer and edge triggers of IEC 61131-3, an
+idea taken from [nautilus](https://github.com/joyautomation/nautilus). Each call
+names where its memory is kept: a `functionState` point on the function with
+that name as the key, written as a setting so a restart continues from it. A
+name may be used once in a run.
+
+There is no counter function. `rising` and `falling` return 1 or 0, so
+`out.starts += rising("fan_on", running)` counts into an output, where the count
+can be seen, graphed, and set back to 0. A counter with its own memory would
+hold the count twice, and would write over a count that someone had reset.
 
 Scripts are compiled with the `TopLevelControl` and `GlobalReassign` options,
 which are off by default. With them, `if` and `for` work outside a helper

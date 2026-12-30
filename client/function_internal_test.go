@@ -52,7 +52,7 @@ func TestFunctionOutputNames(t *testing.T) {
 	if len(names) < 25 {
 		t.Fatalf("only %v names", len(names))
 	}
-	names = append(names, data.PointTypeFunctionState, "held", "counter")
+	names = append(names, data.PointTypeFunctionState, "held", "rising")
 	for _, n := range names {
 		if checkOutputName(n) == nil {
 			t.Errorf("%v was accepted as the name of an output", n)

@@ -92,7 +92,7 @@ out.temps = temps
 running = out.fan > 20
 if running:
     out.runtime += dt / 3600     # hours
-out.starts = counter("starts", running)
+out.starts += rising("fan_on", running)
 
 # an alarm after 5 minutes without data, or too far above the target
 out.alarm = held("over", not fresh or too_hot, 5 * time.minute)
@@ -127,6 +127,7 @@ func TestCoolingExample(t *testing.T) {
 	} {
 		h := newHarness(t, cooling, "temps target", coolingOutputs...)
 		h.outputs["runtime"] = 12.5
+		h.outputs["starts"] = 0.0
 		h.run(0, 5, temps(0, tt.target, tt.cpu, tt.gpu, tt.soc, tt.ages))
 		h.want("hottest", tt.hottest)
 		h.want("fan", tt.fan)
@@ -139,6 +140,7 @@ func TestCoolingExample(t *testing.T) {
 
 	h := newHarness(t, cooling, "temps target", coolingOutputs...)
 	h.outputs["runtime"] = 0.0
+	h.outputs["starts"] = 0.0
 	for _, tt := range []struct {
 		at, age    int
 		fan, alarm float64
@@ -162,15 +164,19 @@ func TestCoolingExample(t *testing.T) {
 	}
 }
 
-// held, rising, falling, and counter remember the last run by the name each
-// is called with
+// held, rising, and falling remember the last run by the name each is called
+// with, and an edge counts into an output
 func TestMemoryFunctions(t *testing.T) {
 	h := newHarness(t, `
 out.up    = rising("up", x)
 out.down  = falling("down", x)
 out.long  = held("long", x, 10 * time.second)
-out.count = counter("count", x, reset=clear)
+if clear:
+    out.count = 0
+else:
+    out.count += rising("count", x)
 `, "x clear", outs("up down long count")...)
+	h.outputs["count"] = 0.0
 
 	for i, tt := range []struct {
 		at, x, clear          int
@@ -207,7 +213,7 @@ out.count = counter("count", x, reset=clear)
 	h.run(41*time.Second, 1, nums("x", 1, "clear", 0))
 	h.want("long", 0.0)
 	h.want("up", 1.0)
-	h.want("count", 1.0)
+	h.want("count", 2.0)
 }
 
 func TestMemoryFunctionErrors(t *testing.T) {
@@ -215,7 +221,7 @@ func TestMemoryFunctionErrors(t *testing.T) {
 		`out.a = rising("a", 1) or rising("a", 1)`:  "",
 		`out.a = rising("a", 0) or falling("a", 1)`: `line 1: falling: the name "a" is used twice`,
 		`out.a = rising("", 1)`:                     "the name is empty",
-		`out.a = counter("a.in", 1)`:                "letters, digits",
+		`out.a = rising("a.in", 1)`:                 "letters, digits",
 		`out.a = held("a", 1, 5)`:                   "held: for parameter 3",
 		`out.a = held("a", 1)`:                      "held: got 2 arguments, want 3",
 	} {

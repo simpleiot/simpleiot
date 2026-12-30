@@ -138,25 +138,29 @@ After a restart, the function continues from the last value that was stored:
 - Turn on **Store every change** for an output that is compared with the last
   run.
 
-Four functions keep their own memory, for the common cases:
+Three functions keep their own memory, for the common cases:
 
-| Function                          | Gives                                                   |
-| --------------------------------- | ------------------------------------------------------- |
-| `held("name", x, duration)`       | true once `x` has been on that long without a break     |
-| `rising("name", x)`               | true in the run where `x` turns on                      |
-| `falling("name", x)`              | true in the run where `x` turns off                     |
-| `counter("name", x, reset=False)` | how many times `x` has turned on; 0 while `reset` is on |
+| Function                    | Gives                                               |
+| --------------------------- | --------------------------------------------------- |
+| `held("name", x, duration)` | true once `x` has been on that long without a break |
+| `rising("name", x)`         | 1 in the run where `x` turns on, and 0 otherwise    |
+| `falling("name", x)`        | 1 in the run where `x` turns off, and 0 otherwise   |
 
 ```python
 out.alarm = held("too_hot", temp > 80, 5 * time.minute)
 
 if rising("door", door_open):
     out.opened = now
+
+out.starts += rising("pump_on", running)
 ```
+
+The last line is a counter. The count is an output, so it can be graphed and set
+back to 0 like any total, and it needs an **Initial value** of 0.
 
 The name is where the function keeps what it remembers, so each call has its
 own. That memory is stored on every change, so after a restart a timer goes by
-when its condition started and a counter does not count again. `held` needs a
+when its condition started and a start is not counted again. `held` needs a
 **Period**, so that the script runs when the time is up.
 
 A name has letters, digits, `_`, and `-`. It can be put together in a loop, such
@@ -295,6 +299,7 @@ nodes:
         temps: temp # the point type to write on EC, with the same keys
       outputInitial:
         runtime: 0 # value before the first run
+        starts: 0 # the same
       outputRepeat:
         fan: 1 # sent on every run, so the MCU has it again after it restarts
       units:
@@ -324,7 +329,7 @@ nodes:
         running = out.fan > 20
         if running:
             out.runtime += dt / 3600     # hours
-        out.starts = counter("starts", running)
+        out.starts += rising("fan_on", running)
 
         # an alarm after 5 minutes without data, or too far above the target
         out.alarm = held("over", not fresh or too_hot, 5 * time.minute)

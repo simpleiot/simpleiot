@@ -20,7 +20,6 @@ func init() {
 	functions = map[string]function{
 		"avg":     avg,
 		"clamp":   clamp,
-		"counter": counter,
 		"falling": falling,
 		"held":    held,
 		"pick":    pick,
@@ -237,9 +236,6 @@ func timeOf(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, k
 // The functions below remember something between runs. Each call has a name,
 // which is where its memory is kept, so two calls need two names.
 
-// counterInput is added to the name of a counter for the input it last saw
-const counterInput = "/in"
-
 // memory returns the run a function with memory belongs to, after checking
 // the name it was called with
 func memory(thread *starlark.Thread, b *starlark.Builtin, name string) (*runInfo, error) {
@@ -289,16 +285,17 @@ func edge(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 	return on, was, nil
 }
 
-// rising(name, x) is true in the run where x turns on
+// rising(name, x) is 1 in the run where x turns on, and 0 otherwise. It is a
+// number so that it can be added to a count as well as tested.
 func rising(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	on, was, err := edge(thread, b, args, kwargs)
-	return starlark.Bool(on && !was), err
+	return starlark.MakeInt(int(onOff(on && !was))), err
 }
 
-// falling(name, x) is true in the run where x turns off
+// falling(name, x) is 1 in the run where x turns off, and 0 otherwise
 func falling(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	on, was, err := edge(thread, b, args, kwargs)
-	return starlark.Bool(!on && was), err
+	return starlark.MakeInt(int(onOff(!on && was))), err
 }
 
 // held(name, x, duration) is true once x has been on for the duration without
@@ -324,30 +321,4 @@ func held(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 		i.state[name] = start
 	}
 	return starlark.Bool(i.run.Now.Sub(start) >= time.Duration(d)), nil
-}
-
-// counter(name, x, reset=False) counts how many times x has turned on, and
-// starts again from 0 while reset is on
-func counter(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var name string
-	var x starlark.Value
-	var reset starlark.Value = starlark.False
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "x", &x, "reset?", &reset); err != nil {
-		return nil, err
-	}
-	i, err := memory(thread, b, name)
-	if err != nil {
-		return nil, err
-	}
-	n, _ := i.state[name].(float64)
-	on := bool(x.Truth())
-	switch {
-	case bool(reset.Truth()):
-		n = 0
-	case on && !wasOn(i.state[name+counterInput]):
-		n++
-	}
-	i.state[name] = n
-	i.state[name+counterInput] = onOff(on)
-	return starlark.Float(n), nil
 }

@@ -65,7 +65,7 @@ type Run struct {
 	// Outputs are the current values of the outputs: a float64, a string, a
 	// time.Time, or a *Set. One without a value reads as None.
 	Outputs map[string]any
-	// State is what held, rising, falling, and counter remember between
+	// State is what held, rising, and falling remember between
 	// runs, by the name each was called with: a float64 or a time.Time. A
 	// run that succeeds updates it, and one that fails leaves it as it was.
 	State map[string]any
