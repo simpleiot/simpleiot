@@ -8,6 +8,7 @@ export default defineNodeType({
 	label: "Point Link",
 	icon: CableIcon,
 	parents: [NodeType.Device, NodeType.Group],
+	hasChildren: true,
 	sortKey: "E1",
 	editor: Editor,
 })

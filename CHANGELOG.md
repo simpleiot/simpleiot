@@ -17,6 +17,9 @@ For more details or to discuss releases, please visit the
   temperatures from a metrics node to an MCU. It can copy chosen keys, rename
   them, and send the current values when it starts. See
   [Point Link](docs/user/point-link.md).
+- **A point link can calculate a value from several points**, such as the
+  highest of three temperatures or a unit conversion, and write the result to a
+  node. See [Calculating a value](docs/user/point-link.md#calculating-a-value).
 - **A recording policy on a node limits which of its points are stored**, in the
   history, the database, and on an upstream, while rules and dashboards still
   see every value. Store one value per period, only changes, the shape of a

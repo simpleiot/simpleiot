@@ -380,3 +380,156 @@ func TestSerialChildNodePoints(t *testing.T) {
 		t.Errorf("a child's points changed the serial node: %+v", n)
 	}
 }
+
+func (r *linkRig) input(id, name, node, typ, key string, maxAge float64) {
+	r.t.Helper()
+	sendScopeNode(r.t, r.nc, client.PointLinkInput{ID: id, Parent: "link", Description: name,
+		Name: name, NodeID: node, PointType: typ, PointKey: key, MaxAge: maxAge})
+}
+
+func (r *linkRig) set(id string, p data.Point) {
+	r.t.Helper()
+	p.Origin = "test"
+	if err := client.SendNodePoint(r.nc, id, p, true); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestPointLinkExpression(t *testing.T) {
+	r := newLinkRig(t)
+	r.variable("board", r.root.ID)
+	r.variable("dst", r.root.ID)
+	results := r.watch("dst", "link")
+
+	sendScopeNode(t, r.nc, client.PointLink{ID: "link", Parent: r.root.ID,
+		DestNodeID: "dst", DestPointType: "hot", Expression: "max(a, b) * 2"})
+	r.waitError("link", "at least one input")
+	r.input("in-a", "a", "board", "temp", "cpu", 0)
+	r.input("in-b", "b", "board", "temp", "gpu", 1)
+
+	// nothing is published while an input is missing
+	r.waitError("link", "has no value")
+	r.send("board", "temp", "cpu", 40)
+	r.waitError("link", "input b has no value")
+	r.expectNone(results)
+
+	r.send("board", "temp", "gpu", 30)
+	r.expect(results, "hot", "0", 80)
+	r.waitError("link", "")
+	if n := len(storedPoints(t, r.nc, r.root.ID, r.root.ID, "dst", "hot")); n != 1 {
+		t.Errorf("stored %v results, want 1", n)
+	}
+
+	// an input that is too old stops the link, and says so by itself
+	r.waitError("link", "input b is older than 1s")
+	r.send("board", "temp", "cpu", 50)
+	r.expectNone(results)
+	r.send("board", "temp", "gpu", 60)
+	r.expect(results, "hot", "0", 120)
+	r.waitError("link", "")
+
+	// from here on, no age limit. Each change restarts the link, so inputs
+	// are sent until it shows that it took the change.
+	r.set("in-b", data.NewPointFloat(data.PointTypeMaxAge, "", 0))
+	sendUntil := func(done func() bool) {
+		t.Helper()
+		for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(50 * time.Millisecond) {
+			if done() {
+				return
+			}
+			r.send("board", "temp", "gpu", 10)
+		}
+		t.Fatalf("the link did not take the change; error: %q", r.linkError("link"))
+	}
+	drain := func() (last float64) {
+		for {
+			select {
+			case p := <-results:
+				last = p.Val()
+			case <-time.After(300 * time.Millisecond):
+				return last
+			}
+		}
+	}
+
+	// a result that is not a number is not published
+	r.set("link", data.NewPointString(data.PointTypeExpression, "", "a/(b-b)"))
+	sendUntil(func() bool { return strings.Contains(r.linkError("link"), "not a number") })
+	drain()
+	r.send("board", "temp", "gpu", 61)
+	r.expectNone(results)
+	r.set("link", data.NewPointString(data.PointTypeExpression, "", "a + c"))
+	r.waitError("link", "no input named c")
+	r.send("board", "temp", "gpu", 62)
+	r.expectNone(results)
+
+	// the result follows a policy on the destination
+	setPolicy(t, r.nc, "dst", "hot", "none")
+	stored := func() int {
+		return len(storedPoints(t, r.nc, r.root.ID, r.root.ID, "dst", "hot"))
+	}
+	before := stored()
+	r.set("link", data.NewPointString(data.PointTypeExpression, "", "a + b"))
+	sendUntil(func() bool { return len(results) > 0 })
+	if v := drain(); v != 60 {
+		t.Errorf("result %v, want 60", v)
+	}
+	if n := stored(); n != before {
+		t.Errorf("stored %v results with policy none", n-before)
+	}
+}
+
+func TestPointLinkExpressionInterval(t *testing.T) {
+	r := newLinkRig(t)
+	r.variable("src", r.root.ID)
+	r.variable("dst", r.root.ID)
+	results := r.watch("dst", "link")
+	r.send("src", "temp", "", 1)
+
+	sendScopeNode(t, r.nc, client.PointLink{ID: "link", Parent: r.root.ID,
+		DestNodeID: "dst", DestPointType: "sum", Expression: "a + 1", MinInterval: 1, SendOnStart: true})
+	r.input("in-a", "a", "src", "temp", "", 0)
+	r.expect(results, "sum", "0", 2)
+
+	// changes within the interval give one result, for the last of them
+	for v := 2.0; v <= 5; v++ {
+		r.send("src", "temp", "", v)
+	}
+	r.expectNone(results)
+	r.expect(results, "sum", "0", 6)
+	r.expectNone(results)
+}
+
+// The rules on what a link may read apply to each input
+func TestPointLinkExpressionRefused(t *testing.T) {
+	r := newLinkRig(t)
+	sendScopeNode(t, r.nc, client.Group{ID: "g", Parent: r.root.ID, Description: "g"})
+	r.variable("outside", r.root.ID)
+	r.variable("in", "g")
+	r.variable("dst", "g")
+	results := r.watch("dst", "link")
+
+	sendScopeNode(t, r.nc, client.PointLink{ID: "link", Parent: "g",
+		DestNodeID: "dst", DestPointType: "out", Expression: "a"})
+	r.input("in-a", "a", "outside", "temp", "", 0)
+	r.waitError("link", "input a refused")
+	r.send("outside", "temp", "", 1)
+	r.expectNone(results)
+
+	r.set("in-a", data.NewPointString(data.PointTypeNodeID, "", "in"))
+	r.waitError("link", "has no value")
+	r.set("in-a", data.NewPointString(data.PointTypePointType, "", data.PointTypePass))
+	r.waitError("link", "credential")
+	r.set("in-a", data.NewPointString(data.PointTypePointType, "", "temp"))
+	r.waitError("link", "has no value")
+
+	// what another link wrote is not an input
+	p := data.NewPointFloat("temp", "", 5)
+	p.Origin = "link"
+	if err := client.SendNodePoint(r.nc, "in", p, true); err != nil {
+		t.Fatal(err)
+	}
+	r.expectNone(results)
+	r.send("in", "temp", "", 6)
+	r.expect(results, "out", "0", 6)
+}

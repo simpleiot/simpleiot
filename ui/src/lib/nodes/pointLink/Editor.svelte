@@ -4,6 +4,7 @@
 	import KeyValueInput from "#lib/inputs/KeyValueInput.svelte"
 	import ListInput from "#lib/inputs/ListInput.svelte"
 	import NodeRefInput from "#lib/inputs/NodeRefInput.svelte"
+	import NumberInput from "#lib/inputs/NumberInput.svelte"
 	import SelectInput from "#lib/inputs/SelectInput.svelte"
 	import TextInput from "#lib/inputs/TextInput.svelte"
 	import { pointKeys, pointTypes, type Node } from "#lib/siot/node.ts"
@@ -17,6 +18,8 @@
 	const points = $derived(props.node.points)
 	const error = $derived(getText(points, PointType.Error))
 	const disabled = $derived(getBool(points, PointType.Disabled))
+	// with an expression, the link calculates a value from its input nodes
+	const calculates = $derived(getText(points, PointType.Expression).trim() !== "")
 	const nodeId = $derived(getText(points, PointType.NodeID))
 	const pointType = $derived(getText(points, PointType.PointType))
 
@@ -37,26 +40,35 @@
 
 <NodeEditor {props} icon={CableIcon} tone={disabled ? "muted" : error !== "" ? "error" : undefined}>
 	<TextInput type={PointType.Description} label="Description" />
-	<NodeRefInput
-		type={PointType.NodeID}
-		label="Source Node"
-		search={props.searchNodes}
-		resolve={props.resolveNode}
-		findNode={props.findNode}
-		suggest={props.copy}
+	<TextInput
+		type={PointType.Expression}
+		label="Expression"
+		placeholder="blank to copy points, or such as max(a, b)"
 	/>
-	<SelectInput
-		type={PointType.PointType}
-		label="Point Type"
-		options={[[PointType.Value, "value"]]}
-		extra={source ? pointTypes(source) : []}
-	/>
-	<ListInput
-		type={PointType.PointKey}
-		label="Point Keys (none for all)"
-		buttonLabel="Add key"
-		suggestions={source ? pointKeys(source, pointType) : []}
-	/>
+	{#if calculates}
+		<NumberInput type={PointType.MinInterval} label="Shortest interval (s)" />
+	{:else}
+		<NodeRefInput
+			type={PointType.NodeID}
+			label="Source Node"
+			search={props.searchNodes}
+			resolve={props.resolveNode}
+			findNode={props.findNode}
+			suggest={props.copy}
+		/>
+		<SelectInput
+			type={PointType.PointType}
+			label="Point Type"
+			options={[[PointType.Value, "value"]]}
+			extra={source ? pointTypes(source) : []}
+		/>
+		<ListInput
+			type={PointType.PointKey}
+			label="Point Keys (none for all)"
+			buttonLabel="Add key"
+			suggestions={source ? pointKeys(source, pointType) : []}
+		/>
+	{/if}
 	<NodeRefInput
 		type={PointType.DestNodeID}
 		label="Destination Node"
@@ -65,8 +77,16 @@
 		findNode={props.findNode}
 		suggest={props.copy}
 	/>
-	<TextInput type={PointType.DestPointType} label="Destination Type" placeholder="same as source" />
-	<TextInput type={PointType.DestPointKey} label="Destination Key" placeholder="same as source" />
+	<TextInput
+		type={PointType.DestPointType}
+		label="Destination Type"
+		placeholder={calculates ? "" : "same as source"}
+	/>
+	<TextInput
+		type={PointType.DestPointKey}
+		label="Destination Key"
+		placeholder={calculates ? "" : "same as source"}
+	/>
 	<CheckboxInput type={PointType.SendOnStart} label="Send current values on start" />
 	<CheckboxInput type={PointType.Disabled} label="Disabled" />
 	<KeyValueInput type={PointType.Tag} label="Tags" buttonLabel="Add Tag" />

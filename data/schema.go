@@ -242,6 +242,16 @@ const (
 	// values when it starts, not only new ones.
 	PointTypeSendOnStart = "sendOnStart"
 
+	// PointTypeExpression has a point link write a value calculated from
+	// its pointLinkInput child nodes, at most once each
+	// PointTypeMinInterval seconds. An input names a point (name, nodeID,
+	// pointType, pointKey), and its value may be PointTypeMaxAge seconds
+	// old.
+	PointTypeExpression    = "expression"
+	PointTypeMinInterval   = "minInterval"
+	NodeTypePointLinkInput = "pointLinkInput"
+	PointTypeMaxAge        = "maxAge"
+
 	// PointTypeRecordPolicy sets which points of a node, and of the nodes
 	// below it, the store keeps. The key is the point type it applies to;
 	// key 0 is the default for every sample. PointTypeRecordPeriod

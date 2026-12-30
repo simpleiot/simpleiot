@@ -14,7 +14,7 @@ import (
 const pointLinkRecheckDelay = 100 * time.Millisecond
 
 // PointLink represents the config of a pointLink node, which copies points
-// from one node to another
+// from one node to another, or writes a value calculated from several
 type PointLink struct {
 	ID          string `node:"id"`
 	Parent      string `node:"parent"`
@@ -36,6 +36,13 @@ type PointLink struct {
 	// SendOnStart also sends the source's current values when the link
 	// starts
 	SendOnStart bool `point:"sendOnStart"`
+
+	// Expression makes the link write a value calculated from its inputs,
+	// in place of copying points; see point-link-calc.go
+	Expression string `point:"expression"`
+	// MinInterval is the shortest time in seconds between two results
+	MinInterval float64          `point:"minInterval"`
+	Inputs      []PointLinkInput `child:"pointLinkInput"`
 }
 
 // keys returns the source keys to copy, leaving out blank entries, which a
@@ -113,7 +120,9 @@ func (l PointLink) validate() error {
 // pointLinkMsg is a point received from the source, tagged with the run it
 // belongs to so that one left over from an earlier configuration is dropped
 type pointLinkMsg struct {
-	run    int
+	run int
+	// input is the index of the input it is for, when the link calculates
+	input  int
 	points data.Points
 }
 
@@ -134,6 +143,8 @@ type PointLinkClient struct {
 	// sentAtStart holds the time of each value sendOnStart sent, by key, so
 	// a value that also arrives on the subscription is sent once
 	sentAtStart map[string]time.Time
+	// calc is set while the link calculates
+	calc *linkCalc
 	// originIsLink remembers which origins are point links
 	originIsLink map[string]bool
 }
@@ -182,9 +193,16 @@ func (c *PointLinkClient) Run() error {
 			return nil
 
 		case m := <-c.source:
-			if m.run == c.run {
+			switch {
+			case m.run != c.run:
+			case c.calc != nil:
+				c.calcInput(m.input, m.points)
+			default:
 				c.copyLive(m.points)
 			}
+
+		case <-c.calcTimer():
+			c.runCalc()
 
 		case <-treeChanged:
 			// not restarted while pending, so steady changes cannot put
@@ -199,7 +217,7 @@ func (c *PointLinkClient) Run() error {
 			c.checkTree()
 
 		case pts := <-c.newPoints:
-			if pts.ID != c.config.ID {
+			if !c.holds(pts.ID) {
 				break
 			}
 			if err := data.MergePoints(pts.ID, pts.Points, &c.config); err != nil {
@@ -212,6 +230,8 @@ func (c *PointLinkClient) Run() error {
 				case data.PointTypeNodeID, data.PointTypePointType,
 					data.PointTypePointKey, data.PointTypeDestNodeID,
 					data.PointTypeDestPointType, data.PointTypeDestPointKey,
+					data.PointTypeExpression, data.PointTypeMinInterval,
+					data.PointTypeName, data.PointTypeMaxAge,
 					data.PointTypeDisabled:
 					restart = true
 				}
@@ -221,7 +241,7 @@ func (c *PointLinkClient) Run() error {
 			}
 
 		case pts := <-c.newEdgePoints:
-			if pts.ID != c.config.ID {
+			if !c.holds(pts.ID) {
 				break
 			}
 			if err := data.MergeEdgePoints(pts.ID, pts.Parent, pts.Points, &c.config); err != nil {
@@ -231,22 +251,46 @@ func (c *PointLinkClient) Run() error {
 	}
 }
 
+// holds reports whether a node is the link or one of its inputs
+func (c *PointLinkClient) holds(id string) bool {
+	if id == c.config.ID {
+		return true
+	}
+	for _, in := range c.config.Inputs {
+		if in.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // check returns why the link may not copy with its current configuration, nil
 // when it may
 func (c *PointLinkClient) check() error {
-	if err := c.config.validate(); err != nil {
-		return err
-	}
-
-	// Both ends come from points and the client has full access. Without a
-	// check on the source, a link could show its user a node that user
+	// Every node comes from a point and the client has full access. Without
+	// a check on the source, a link could show its user a node that user
 	// cannot reach.
-	err := checkScope(c.nc, c.config.ID, c.config.Parent, c.config.NodeID)
-	if err != nil {
-		return fmt.Errorf("source refused: %w", err)
+	if c.config.calculates() {
+		if _, err := c.config.validateCalc(); err != nil {
+			return err
+		}
+		for _, in := range c.config.Inputs {
+			err := checkScope(c.nc, c.config.ID, c.config.Parent, in.NodeID)
+			if err != nil {
+				return fmt.Errorf("input %v refused: %w", in.Name, err)
+			}
+		}
+	} else {
+		if err := c.config.validate(); err != nil {
+			return err
+		}
+		err := checkScope(c.nc, c.config.ID, c.config.Parent, c.config.NodeID)
+		if err != nil {
+			return fmt.Errorf("source refused: %w", err)
+		}
 	}
 
-	err = checkWriteTarget(c.nc, c.config.ID, c.config.Parent, c.config.DestNodeID)
+	err := checkWriteTarget(c.nc, c.config.ID, c.config.Parent, c.config.DestNodeID)
 	if err != nil {
 		return fmt.Errorf("destination refused: %w", err)
 	}
@@ -286,6 +330,14 @@ func (c *PointLinkClient) start() {
 		return
 	}
 
+	if c.config.calculates() {
+		if err := c.startCalc(); err != nil {
+			c.unsubscribe()
+			c.setError(err.Error())
+		}
+		return
+	}
+
 	if err := c.subscribe(); err != nil {
 		c.unsubscribe()
 		c.setError(err.Error())
@@ -300,36 +352,44 @@ func (c *PointLinkClient) start() {
 	}
 }
 
-// subscribe listens to the points being copied, on the subject the store
-// publishes accepted points of the source on. NATS does the filtering, so a
-// link costs nothing for the points it does not copy.
+// subscribe listens to the points being copied
 func (c *PointLinkClient) subscribe() error {
 	keys := c.config.keys()
 	if len(keys) == 0 {
 		keys = []string{"*"}
 	}
 
-	run := c.run
 	for _, k := range keys {
-		subject := fmt.Sprintf("up.%v.%v.%v.%v",
-			c.config.NodeID, c.config.NodeID, c.config.PointType, k)
-
-		sub, err := c.nc.Subscribe(subject, func(msg *nats.Msg) {
-			points, err := data.DecodePoints(msg.Data)
-			if err != nil {
-				log.Println("Point link: error decoding points:", err)
-				return
-			}
-			select {
-			case c.source <- pointLinkMsg{run, points}:
-			case <-c.stop:
-			}
-		})
-		if err != nil {
-			return fmt.Errorf("error subscribing to source: %w", err)
+		if err := c.listen(c.config.NodeID, c.config.PointType, k, 0); err != nil {
+			return err
 		}
-		c.subs = append(c.subs, sub)
 	}
+
+	return nil
+}
+
+// listen subscribes to one point, or to every key of a type with key "*", on
+// the subject the store publishes accepted points of a node on. NATS does the
+// filtering, so a link costs nothing for the points it does not use.
+func (c *PointLinkClient) listen(nodeID, typ, key string, input int) error {
+	run := c.run
+	subject := fmt.Sprintf("up.%v.%v.%v.%v", nodeID, nodeID, typ, key)
+
+	sub, err := c.nc.Subscribe(subject, func(msg *nats.Msg) {
+		points, err := data.DecodePoints(msg.Data)
+		if err != nil {
+			log.Println("Point link: error decoding points:", err)
+			return
+		}
+		select {
+		case c.source <- pointLinkMsg{run, input, points}:
+		case <-c.stop:
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("error subscribing to source: %w", err)
+	}
+	c.subs = append(c.subs, sub)
 
 	return nil
 }
@@ -345,6 +405,10 @@ func (c *PointLinkClient) unsubscribe() {
 	c.subs = nil
 	c.run++
 	c.sentAtStart = nil
+	if c.calc != nil {
+		c.calc.timer.Stop()
+		c.calc = nil
+	}
 }
 
 // sendCurrent sends the source's current values once, with the times they
@@ -389,13 +453,7 @@ func (c *PointLinkClient) copyLive(points data.Points) {
 // copy writes one source point to the destination and reports whether it did.
 // The time is kept, so the destination can tell how old the value is.
 func (c *PointLinkClient) copy(p data.Point) bool {
-	fromLink, err := c.isFromLink(p.Origin)
-	if err != nil {
-		log.Printf("Point link %v: point not copied, error looking up its origin: %v",
-			c.config.Description, err)
-		return false
-	}
-	if fromLink {
+	if c.fromLink(p) {
 		return false
 	}
 
@@ -405,16 +463,31 @@ func (c *PointLinkClient) copy(p data.Point) bool {
 	}
 	p.Origin = c.config.ID
 
-	// the original is already stored, so a policy on the destination may
-	// limit the copy
-	err = SendNodePointsPolicy(c.nc, c.config.DestNodeID, data.PointValueRecordSample,
-		data.Points{p}, false)
-	if err != nil {
+	if err := c.send(p); err != nil {
 		log.Printf("Point link %v: error sending point: %v", c.config.Description, err)
 		return false
 	}
 
 	return true
+}
+
+// send writes a point to the destination as a sample, so a policy there may
+// limit what is stored
+func (c *PointLinkClient) send(p data.Point) error {
+	return SendNodePointsPolicy(c.nc, c.config.DestNodeID, data.PointValueRecordSample,
+		data.Points{p}, false)
+}
+
+// fromLink reports whether a link wrote a point, or whether that could not be
+// found out, in which case it is not used either
+func (c *PointLinkClient) fromLink(p data.Point) bool {
+	is, err := c.isFromLink(p.Origin)
+	if err != nil {
+		log.Printf("Point link %v: point not used, error looking up its origin: %v",
+			c.config.Description, err)
+		return true
+	}
+	return is
 }
 
 // isFromLink reports whether an origin is a point link. A link does not copy

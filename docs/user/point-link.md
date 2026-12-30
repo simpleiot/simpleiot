@@ -21,6 +21,34 @@ Add a **Point Link** node under a device or a group:
 A copy with the same type and key as one of the destination's own points
 overwrites it. Set a destination type when the names could collide.
 
+## Calculating a value
+
+With an **Expression**, a link writes a value calculated from several points
+instead of copying them, such as the highest of three temperatures or a unit
+conversion. Add an **Input** node under the link for each value:
+
+- **Name**: what the expression calls the value.
+- **Node**, **Point Type**, and **Point Key**: the point to read.
+- **Oldest value (s)**: how old the value may be. Blank sets no limit. Set it
+  for readings, so a sensor that stops does not leave an old value in the
+  result.
+
+On the link, set the destination node and **Destination Type**. The result is
+calculated when any input changes, at most once each **Shortest interval (s)**
+if that is set. When an input is missing or too old, or the result is not a
+number, nothing is written and the link shows the reason.
+
+| Part       | Accepted                                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Arithmetic | `+` `-` `*` `/` `%` and parentheses                                                                                                      |
+| Comparison | `<` `<=` `>` `>=` `==` `!=`, giving 1 or 0                                                                                               |
+| Logic      | `&&`, `\|\|`, and `!`, where any value but 0 is true                                                                                     |
+| Functions  | `abs` `avg` `ceil` `clamp(x, low, high)` `exp` `floor` `ln` `log10` `max` `min` `pow(x, y)` `round` `sqrt` `when(condition, then, else)` |
+
+The result is stored unless a
+[recording policy](../ref/store.md#recording-policy) on the destination, or
+above it, limits it.
+
 ## Readings and settings
 
 A copy keeps the timestamp of the original, and a value is copied only when a
@@ -34,14 +62,15 @@ needs.
 
 ## What a link can reach
 
-The source and destination must be the link's parent or a node below it. A link
-that joins two groups belongs at a level that contains both. A node that moves
-out of reach stops the link, and one that moves back starts it again. The reason
-a link is not copying is shown on its node.
+The source, each input, and the destination must be the link's parent or a node
+below it. A link that joins two groups belongs at a level that contains both. A
+node that moves out of reach stops the link, and one that moves back starts it
+again. The reason a link is not copying is shown on its node.
 
 A link does not copy:
 
-- a point another link wrote, so links cannot form a loop
+- a point another link wrote, whether copied or calculated, so links cannot form
+  a loop
 - a point type that holds a credential, such as `pass` or `authToken`
 
 ## Schema
@@ -60,3 +89,30 @@ nodes:
 
 `nodeID` and `destNodeID` name nodes by description. `destPointType`,
 `destPointKey`, `sendOnStart`, and `disabled` are optional.
+
+This sends the highest of two temperatures, in Fahrenheit:
+
+```yaml
+nodes:
+  - pointLink:
+      description: Hottest zone
+      expression: max(cpu, gpu)*1.8 + 32
+      minInterval: 5
+      destNodeID: EC
+      destPointType: tempMaxF
+      children:
+        - pointLinkInput:
+            description: CPU
+            name: cpu
+            nodeID: Metrics System
+            pointType: temp
+            pointKey: cpu-thermal
+            maxAge: 30
+        - pointLinkInput:
+            description: GPU
+            name: gpu
+            nodeID: Metrics System
+            pointType: temp
+            pointKey: gpu-thermal
+            maxAge: 30
+```
