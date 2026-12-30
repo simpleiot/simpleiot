@@ -556,3 +556,35 @@ nodes:
 		}
 	}
 }
+
+// A quoted key is the text in the quotes. An export quotes a key that looks
+// like a number, so a default beside a named key has to survive the round trip.
+func TestNodeYAMLQuotedKeys(t *testing.T) {
+	for _, in := range []string{
+		"nodes:\n  - group:\n      recordPolicy:\n        \"0\": period\n        temp: change\n",
+		"nodes:\n  - group:\n      recordPolicy:\n        0: period\n        'temp': change\n",
+	} {
+		var f data.NodeFile
+		if err := yaml.Unmarshal([]byte(in), &f); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			pts := f.Nodes[0].Points
+			for key, want := range map[string]string{"0": "period", "temp": "change"} {
+				if p, ok := pts.Find("recordPolicy", key); !ok || p.Txt() != want {
+					t.Errorf("key %v: got %v, want %v, from:\n%v", key, p.Txt(), want, in)
+				}
+			}
+
+			out, err := yaml.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in = string(out)
+			f = data.NodeFile{}
+			if err := yaml.Unmarshal(out, &f); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

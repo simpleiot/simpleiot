@@ -44,6 +44,8 @@
 		text-align: right;
 		flex-shrink: 0;
 		max-width: 100%;
+		/* a point type can be longer than the column */
+		overflow-wrap: anywhere;
 	}
 
 	@media (max-width: 600px) {

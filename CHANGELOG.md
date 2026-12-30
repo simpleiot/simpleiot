@@ -44,6 +44,12 @@ For more details or to discuss releases, please visit the
   a [point link](docs/user/point-link.md) to send another node's points to an
   MCU.
 
+### Fixed
+
+- **An exported node file can be imported again when a point has a key such as
+  `0` beside named keys.** The quotes the export puts around such a key were
+  read as part of the key.
+
 ## [0.38.2] - 2026-12-28
 
 ### Fixed

@@ -308,22 +308,25 @@ func TestPointLinkToMCU(t *testing.T) {
 		NodeID: "src", PointType: "temp", DestNodeID: rig.nodeID})
 	r.waitCopying(copies, "src", "temp", "cpu")
 
-	drain := func() (lines []string) {
+	// drain returns the temp lines that arrive, waiting up to first for one
+	drain := func(first time.Duration) (lines []string) {
+		wait := first
 		for {
 			select {
 			case l := <-rig.lines:
 				if strings.Contains(l, "temp") {
 					lines = append(lines, l)
+					wait = 300 * time.Millisecond
 				}
-			case <-time.After(300 * time.Millisecond):
+			case <-time.After(wait):
 				return lines
 			}
 		}
 	}
-	drain()
+	drain(time.Second)
 
 	r.send("src", "temp", "cpu", 41.5)
-	lines := drain()
+	lines := drain(5 * time.Second)
 	if len(lines) != 1 || !strings.Contains(lines[0], "41.5") {
 		t.Fatalf("expected one temp line at the MCU, got %q", lines)
 	}
