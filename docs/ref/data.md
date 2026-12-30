@@ -139,6 +139,40 @@ to encode fails every tree fetch that covers it, not only itself. See
 [Message and payload limits](store.md#message-and-payload-limits) for the
 symptoms and for how to recover a node that has already grown too large.
 
+### Binary point encoding
+
+Points travel as an array in a compact binary format, in NATS messages, node
+replies, and the [serial binary protocol](serial.md#binary-protocol):
+
+```
+count (4 bytes, uint32)
+repeated:
+  type (length prefix + string)
+  key (length prefix + string)
+  time (8 bytes, int64, nanoseconds since the Unix epoch)
+  dataType (1 byte: 0=unknown, 1=float, 2=int, 3=string, 4=JSON)
+  data (length prefix + bytes)
+  tombstone (4 bytes, int32)
+  origin (length prefix + string)
+```
+
+All numbers are little-endian. A length prefix is a 2 byte uint16 for a field
+shorter than 65,535 bytes. A longer field has `0xffff` followed by its length as
+a 4 byte uint32.
+
+The `data` field depends on `dataType`:
+
+| `dataType` | `data`                                                          |
+| ---------- | --------------------------------------------------------------- |
+| float      | IEEE 754, 4 or 8 bytes. Simple IoT writes 8.                    |
+| int        | Signed, 1, 2, 4, or 8 bytes. Simple IoT writes the fewest bytes |
+| string     | The text, with no terminator                                    |
+| JSON       | The JSON text                                                   |
+
+A message holds at most 10,000 points and 1 MB. The Go implementation is
+`Encode` and `DecodePoints` in `data/point.go`. A node reply wraps this encoding
+in a frame described in the [API reference](api.md#nats).
+
 ### Converting Nodes to other data structures
 
 Nodes and Points are convenient for storage and synchronization, but cumbersome
