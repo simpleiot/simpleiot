@@ -433,6 +433,73 @@ func TestRecordConflict(t *testing.T) {
 	}
 }
 
+// Field mode stores every point of a node and those below it, over any policy,
+// for 15 minutes
+func TestRecordFieldMode(t *testing.T) {
+	r := newRecordRig(t)
+	r.edge("g", r.root, data.NodeTypeGroup)
+	r.edge("n", "g", "variable")
+	r.edge("other", r.root, "variable")
+	r.policy("n", "off", "none")
+
+	send := func() {
+		for _, id := range []string{"n", "other"} {
+			r.sample(id, "temp", 1)
+			r.sample(id, "off", 1)
+			r.sendPoint(id, data.NewPointFloat("fix", "", 1), data.PointValueRecordNone)
+		}
+	}
+	count := func(id, typ string, want int) {
+		t.Helper()
+		if got := len(r.history(r.root, id, typ)); got != want {
+			t.Errorf("%v.%v: stored %v, want %v", id, typ, got, want)
+		}
+	}
+	send()
+	send()
+	count("n", "temp", 1)
+
+	r.set("g", data.PointTypeFieldMode, 1)
+	send()
+	send()
+	count("n", "temp", 3)
+	count("n", "off", 2)
+	count("n", "fix", 2)
+	count("other", "temp", 1)
+	count("other", "fix", 0)
+
+	r.now = r.now.Add(14 * time.Minute)
+	send()
+	count("n", "off", 3)
+	r.now = r.now.Add(time.Minute)
+	send()
+	send()
+	count("n", "off", 3)
+	count("n", "fix", 3)
+
+	// turned on by a clock that is ahead, and turned off
+	p := data.NewPointFloat(data.PointTypeFieldMode, "", 1)
+	p.Time = r.now.Add(24 * time.Hour)
+	r.sendPoint("g", p, "")
+	send()
+	count("n", "off", 4)
+	r.now = r.now.Add(15 * time.Minute)
+	send()
+	count("n", "off", 4)
+	p.Time = p.Time.Add(time.Minute)
+	r.sendPoint("g", p, "")
+	send()
+	count("n", "off", 5)
+	p.PutFloat(0)
+	p.Time = p.Time.Add(time.Minute)
+	r.sendPoint("g", p, "")
+	send()
+	count("n", "off", 5)
+	if n := len(r.db.rec.fieldModes); n != 0 {
+		t.Errorf("%v nodes still in field mode", n)
+	}
+}
+
 // Moving a node to another device's boundary copies what was stored, not a
 // value that was only passed on.
 func TestRecordMigrate(t *testing.T) {

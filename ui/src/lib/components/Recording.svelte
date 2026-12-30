@@ -11,6 +11,8 @@
 	import type { Node } from "#lib/siot/node.ts"
 	import { get, newTombstone, newText } from "#lib/siot/point.ts"
 	import {
+		customPolicies,
+		defaultPolicies,
 		describePolicy,
 		ownPolicyTypes,
 		policiesInEffect,
@@ -41,6 +43,7 @@
 		}
 	}
 
+	const custom = $derived(customPolicies(ctx.node).length > 0)
 	const named = $derived(ownPolicyTypes(ctx.node))
 	const inEffect = $derived(policiesInEffect(ctx.node, above))
 	const suggestions = $derived(recordTypes(ctx.node).filter((t) => !named.includes(t)))
@@ -65,7 +68,13 @@
 
 {#snippet policy(key: string, label: string)}
 	{@const uses = usesSettings(ctx.node, key)}
-	<SelectInput type={PointType.RecordPolicy} {key} {label} options={recordPolicies} />
+	<SelectInput
+		type={PointType.RecordPolicy}
+		{key}
+		{label}
+		options={key === "0" ? defaultPolicies : recordPolicies}
+		emptyLabel={key === "0" ? "inherited" : "not set"}
+	/>
 	{#if uses.period}
 		<NumberInput type={PointType.RecordPeriod} {key} label="Period (s)" />
 	{/if}
@@ -82,7 +91,7 @@
 		}
 	}}
 >
-	<summary>Recording</summary>
+	<summary class:custom>Recording</summary>
 	{#if open}
 		<div class="section">
 			<Indent>
@@ -136,6 +145,12 @@
 	summary {
 		cursor: pointer;
 		color: var(--muted);
+	}
+
+	/* the node sets a policy of its own */
+	.custom {
+		color: var(--blue);
+		font-weight: 600;
 	}
 
 	.section {

@@ -588,3 +588,17 @@ func TestNodeYAMLQuotedKeys(t *testing.T) {
 		}
 	}
 }
+
+// An import must not start field mode
+func TestNodeYAMLFieldMode(t *testing.T) {
+	out, err := yaml.Marshal(data.NodeFile{Nodes: []data.NodeYAML{{Type: "group", Points: data.Points{
+		data.NewPointFloat(data.PointTypeFieldMode, "0", 1),
+		data.NewPointString(data.PointTypeDescription, "0", "g"),
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), data.PointTypeFieldMode) || !strings.Contains(string(out), "description") {
+		t.Errorf("exported:\n%s", out)
+	}
+}

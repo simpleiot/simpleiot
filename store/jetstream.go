@@ -417,6 +417,9 @@ func (db *DbJetStream) mergeTip(nodeID string, pIn data.Point, origin string, st
 		if isRecordPoint(pIn.Type) {
 			db.rec.policyGen.Add(1)
 		}
+		if pIn.Type == data.PointTypeFieldMode {
+			db.rec.fieldModeUntil(nodeID, pIn)
+		}
 	}
 
 	origins := db.pointOrigin[nodeID]

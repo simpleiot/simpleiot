@@ -159,7 +159,8 @@ func pointKey(k string) string {
 // point is not configuration, and raw bytes have no readable form; no node type
 // configures either today.
 func writable(p Point) bool {
-	if p.Tombstone != 0 || nodeKeyReserved(p.Type) {
+	// field mode is a passing state, which an import should not start
+	if p.Tombstone != 0 || nodeKeyReserved(p.Type) || p.Type == PointTypeFieldMode {
 		return false
 	}
 

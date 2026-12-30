@@ -75,6 +75,7 @@ var promReservedTypes = map[string]bool{
 	data.PointTypeRecordPolicy:    true,
 	data.PointTypeRecordPeriod:    true,
 	data.PointTypeRecordMinChange: true,
+	data.PointTypeFieldMode:       true,
 
 	// node level points the manager and the UI depend on
 	data.PointTypeTag:             true,

@@ -261,6 +261,11 @@ const (
 	PointTypeRecordPeriod    = "recordPeriod"
 	PointTypeRecordMinChange = "recordMinChange"
 
+	// PointTypeFieldMode set to 1 stores every point of a node and the
+	// nodes below it, whatever the policies say. The store sets it back to
+	// 0 when 15 minutes have passed since the time of the point.
+	PointTypeFieldMode = "fieldMode"
+
 	PointValueRecordAll    = "all"
 	PointValueRecordNone   = "none"
 	PointValueRecordPeriod = "period"

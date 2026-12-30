@@ -27,6 +27,8 @@ const (
 	// recordSamplePeriod is the longest gap between stored samples that no
 	// policy covers
 	recordSamplePeriod = 10 * time.Minute
+	// fieldModePeriod is how long field mode stores every point
+	fieldModePeriod = 15 * time.Minute
 	// recordSweepPeriod is how often held samples are looked at
 	recordSweepPeriod = time.Second
 )
@@ -55,6 +57,9 @@ type recordRule struct {
 	// inherited is the policy for samples: the node's default, that of the
 	// nearest node above it with one, or else the built-in one
 	inherited *record.Settings
+	// fieldUntil is when field mode ends, on the node or one above it;
+	// zero when it is off
+	fieldUntil time.Time
 }
 
 // settings returns the policy for a point of the rule's type, nil when every
@@ -104,6 +109,15 @@ type recorder struct {
 	sweptGen uint64
 	// conflicts holds the nodes whose parents were reported to disagree
 	conflicts map[string]bool
+	// fieldModes holds the nodes with field mode on
+	fieldModes map[string]fieldMode
+}
+
+// fieldMode is when field mode was turned on, by the point's time, and when it
+// ends by the clock of this instance
+type fieldMode struct {
+	set   int64
+	until time.Time
 }
 
 func newRecorder() *recorder {
@@ -112,7 +126,31 @@ func newRecorder() *recorder {
 		entries:   make(map[string]map[pointID]recordEntry),
 		rules:     make(map[string]map[string]recordRule),
 		conflicts: make(map[string]bool),
+
+		fieldModes: make(map[string]fieldMode),
 	}
+}
+
+// fieldModeUntil returns when the field mode a node's point turns on ends, or
+// zero when the point turns it off. A point from a clock that is ahead counts
+// from when it is first seen, so field mode never lasts longer.
+func (r *recorder) fieldModeUntil(id string, p data.Point) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p.Val() == 0 || p.Tombstone%2 == 1 {
+		delete(r.fieldModes, id)
+		return time.Time{}
+	}
+	m, ok := r.fieldModes[id]
+	if !ok || m.set != p.Time.UnixNano() {
+		start := p.Time
+		if now := r.now(); start.After(now) {
+			start = now
+		}
+		m = fieldMode{p.Time.UnixNano(), start.Add(fieldModePeriod)}
+		r.fieldModes[id] = m
+	}
+	return m.until
 }
 
 func (r *recorder) nodeLock(id string) *sync.Mutex {
@@ -172,6 +210,7 @@ func (r *recorder) reset() {
 	r.entries = make(map[string]map[pointID]recordEntry)
 	r.rules = make(map[string]map[string]recordRule)
 	r.conflicts = make(map[string]bool)
+	r.fieldModes = make(map[string]fieldMode)
 }
 
 // recordGen identifies the policies and the tree the rules were worked out
@@ -262,7 +301,55 @@ func (db *DbJetStream) resolveRecordRule(id, typ string) (recordRule, error) {
 		rule.inherited = &record.Settings{Mode: record.Slope, Period: recordSamplePeriod}
 	}
 
+	if err != nil {
+		return rule, err
+	}
+
+	rule.fieldUntil, err = db.fieldUntil(id)
 	return rule, err
+}
+
+// fieldUntil returns when field mode ends on a node, which is the latest of
+// its own and those of the nodes above it, or zero when all are off.
+func (db *DbJetStream) fieldUntil(id string) (time.Time, error) {
+	var until time.Time
+	visited := map[string]bool{id: true}
+	for level := []string{id}; len(level) > 0; level = db.levelAbove(level, visited) {
+		for _, n := range level {
+			pts, err := db.policyPoints(n)
+			if err != nil {
+				return until, err
+			}
+			if p, ok := pts.Find(data.PointTypeFieldMode, ""); ok {
+				if u := db.rec.fieldModeUntil(n, p); u.After(until) {
+					until = u
+				}
+			}
+		}
+	}
+	return until, nil
+}
+
+// levelAbove returns the parents of some nodes that are not in visited, in
+// order of their IDs, and adds them to it. It follows the edges that say where
+// a node lives, and ends at this instance's root.
+func (db *DbJetStream) levelAbove(level []string, visited map[string]bool) []string {
+	var next []string
+	for _, n := range level {
+		if n == db.meta.RootID {
+			continue
+		}
+		for _, e := range db.edgeCache.Parents(n) {
+			if e.IsTombstone() || e.Role() == data.EdgeRoleMirror ||
+				e.Up == "root" || visited[e.Up] {
+				continue
+			}
+			visited[e.Up] = true
+			next = append(next, e.Up)
+		}
+	}
+	sort.Strings(next)
+	return next
 }
 
 // inheritedPolicy finds the nearest node above id with a policy for a type,
@@ -271,25 +358,7 @@ func (db *DbJetStream) resolveRecordRule(id, typ string) (recordRule, error) {
 // instance's root.
 func (db *DbJetStream) inheritedPolicy(id, typ string) (*record.Settings, error) {
 	visited := map[string]bool{id: true}
-	level := []string{id}
-
-	for len(level) > 0 {
-		var next []string
-		for _, n := range level {
-			if n == db.meta.RootID {
-				continue
-			}
-			for _, e := range db.edgeCache.Parents(n) {
-				if e.IsTombstone() || e.Role() == data.EdgeRoleMirror ||
-					e.Up == "root" || visited[e.Up] {
-					continue
-				}
-				visited[e.Up] = true
-				next = append(next, e.Up)
-			}
-		}
-		sort.Strings(next)
-
+	for next := db.levelAbove([]string{id}, visited); len(next) > 0; next = db.levelAbove(next, visited) {
 		var found *record.Settings
 		from := ""
 		for _, up := range next {
@@ -312,7 +381,6 @@ func (db *DbJetStream) inheritedPolicy(id, typ string) (*record.Settings, error)
 		if found != nil {
 			return found, nil
 		}
-		level = next
 	}
 
 	return nil, nil
@@ -376,7 +444,7 @@ func policyFor(pts data.Points, key, typ string) *record.Settings {
 func isRecordPoint(typ string) bool {
 	switch typ {
 	case data.PointTypeRecordPolicy, data.PointTypeRecordPeriod,
-		data.PointTypeRecordMinChange:
+		data.PointTypeRecordMinChange, data.PointTypeFieldMode:
 		return true
 	}
 	return false
@@ -390,6 +458,8 @@ func (db *DbJetStream) pointSettings(id string, p data.Point, header string) *re
 
 	switch {
 	case rule.remote, p.Tombstone%2 == 1, isRecordPoint(p.Type):
+		return nil
+	case db.rec.now().Before(rule.fieldUntil):
 		return nil
 	case header == data.PointValueRecordAll:
 		return nil
@@ -529,6 +599,10 @@ func (db *DbJetStream) retire(ctx context.Context, id string, targets []string,
 // whose policy changed, and of points that went quiet. With all set, every
 // held sample is stored, for a clean shutdown.
 func (db *DbJetStream) recordSweep(now time.Time, all bool) {
+	if !all {
+		db.endFieldModes(now)
+	}
+
 	r := db.rec
 	gen := db.recordGen()
 
@@ -567,6 +641,43 @@ func (db *DbJetStream) recordSweep(now time.Time, all bool) {
 	r.mu.Lock()
 	r.sweptGen = gen
 	r.mu.Unlock()
+}
+
+// endFieldModes turns field mode off on the nodes where its time has passed
+func (db *DbJetStream) endFieldModes(now time.Time) {
+	r := db.rec
+	ended := map[string]fieldMode{}
+	r.mu.Lock()
+	for id, m := range r.fieldModes {
+		if !now.Before(m.until) {
+			ended[id] = m
+		}
+	}
+	r.mu.Unlock()
+
+	self := db.meta.RootID
+	for id, m := range ended {
+		if db.edgeCache.OwningBoundary(id, self) != self {
+			// the instance that owns the node turns it off
+			r.mu.Lock()
+			delete(r.fieldModes, id)
+			r.mu.Unlock()
+			continue
+		}
+
+		p := data.NewPointFloat(data.PointTypeFieldMode, "0", 0)
+		p.Origin = self
+		p.Time = now
+		if set := time.Unix(0, m.set); !p.Time.After(set) {
+			// the clock that turned it on is ahead
+			p.Time = set.Add(time.Millisecond)
+		}
+		// sent as a client would, so open pages and upstreams see it. The
+		// entry goes when the point arrives.
+		if err := client.SendNodePoint(db.nc, id, p, false); err != nil {
+			log.Printf("STORE: error ending field mode of node %v, trying again: %v", id, err)
+		}
+	}
 }
 
 func (db *DbJetStream) sweepPoint(id string, pt pointID, now time.Time, all bool) error {

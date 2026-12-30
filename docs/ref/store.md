@@ -264,7 +264,8 @@ distance both have a policy, the one with the lowest ID applies and the store
 logs the conflict.
 
 These points are always stored: points of a node another instance owns, deleted
-points, and the policy points themselves.
+points, and the policy points themselves. [Field mode](#field-mode) stores
+everything for a while.
 
 ### Storing the shape of a signal
 
@@ -289,6 +290,25 @@ values then follow it too.
 - For a number that stands for a state, such as a mode from 0 to 5, use
   `change`. A state that changes often can look like noise to `slope`.
 
+### Field mode
+
+Field mode stores every point for 15 minutes, to graph a signal in full while
+debugging. Press **Field mode** below an open node. It covers the node and
+everything below it, and overrides every policy, including `none` and the fixes
+a GPS node skips.
+
+- Press the button again to stop early. The node shows the time left.
+- Clients do not publish more often, and samples skipped before are not
+  recovered.
+- Pressed on an upstream, it applies on the device that owns the node once it
+  syncs. A node above the device, such as a group on the upstream, does not turn
+  it on for the device; press it on the device's own node.
+- Every point also goes to the database and upstream, which can use a lot of
+  data on a metered link.
+
+The button sets the `fieldMode` point to 1. The 15 minutes count from the time
+of that point, and the store then sets it back to 0.
+
 ### Skipped samples
 
 With `period`, `change`, and `slope`, the store holds the newest skipped sample
@@ -302,7 +322,8 @@ can lose one period of samples.
   disk.
 
 The **Recording** section of a node's editor shows the policy in effect and
-which node it comes from.
+which node it comes from. A node that sets a policy of its own has a **recording
+policy** badge.
 
 ## Retention and durability
 

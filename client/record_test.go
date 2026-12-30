@@ -244,6 +244,43 @@ func TestRecordPointLink(t *testing.T) {
 	}
 }
 
+// The store turns field mode off when its time has passed, also on a node with
+// no samples, and says so to other clients.
+func TestRecordFieldModeEnds(t *testing.T) {
+	r := newLinkRig(t)
+	r.variable("v", r.root.ID)
+	off := make(chan float64, 10)
+	sub, err := r.nc.Subscribe("up."+r.root.ID+".v."+data.PointTypeFieldMode+".*", func(msg *nats.Msg) {
+		if pts, err := data.DecodePoints(msg.Data); err == nil && len(pts) > 0 {
+			off <- pts[0].Val()
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sub.Unsubscribe() }()
+
+	p := data.NewPointFloat(data.PointTypeFieldMode, "", 1)
+	p.Time = time.Now().Add(-15*time.Minute + 2*time.Second)
+	p.Origin = "test"
+	if err := client.SendNodePoint(r.nc, "v", p, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []float64{1, 0} {
+		select {
+		case got := <-off:
+			if got != want {
+				t.Fatalf("field mode %v, want %v", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timeout waiting for field mode %v", want)
+		}
+	}
+	if v := nodeValue(t, r.nc, "v", data.PointTypeFieldMode); v != 0 {
+		t.Errorf("field mode is %v", v)
+	}
+}
+
 // A policy decides what an instance syncs, and never limits what an upstream
 // writes for a device.
 func TestRecordSync(t *testing.T) {
@@ -288,4 +325,20 @@ func TestRecordSync(t *testing.T) {
 			return nodeValue(t, ncD, "v", typ) == v
 		})
 	}
+
+	// field mode turned on from the upstream stores every point on the
+	// device, which then sync
+	p := data.NewPointFloat(data.PointTypeFieldMode, "", 1)
+	p.Time = time.Now()
+	p.Origin = "test"
+	if err := client.SendNodePoint(ncU, "v", p, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "field mode to reach the device", func() bool {
+		return nodeValue(t, ncD, "v", data.PointTypeFieldMode) == 1
+	})
+	sendSample(t, ncD, "v", "raw", 7)
+	waitFor(t, 10*time.Second, "sample to sync in field mode", func() bool {
+		return nodeValue(t, ncU, "v", "raw") == 7
+	})
 }

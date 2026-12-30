@@ -3,7 +3,9 @@ import type { Node } from "./node.ts"
 import { newText, newValue, type Point } from "./point.ts"
 import {
 	ancestorLevels,
+	customPolicies,
 	describePolicy,
+	fieldModeLeft,
 	ownPolicyTypes,
 	policiesInEffect,
 	samplePolicy,
@@ -62,7 +64,7 @@ describe("samplePolicy", () => {
 		const n = node("n", "g", [policy("temp", "sample")])
 		expect(samplePolicy(n, [], "temp")).toEqual({ policy: "slope", period: 600, minChange: 0 })
 		expect(describePolicy(samplePolicy(n, [], "temp"), "n")).toBe(
-			"steps, peaks, and valleys, and one every 600 s (built-in default)"
+			"shape (steps, peaks, bends), and one every 600 s (built-in default)"
 		)
 	})
 
@@ -85,4 +87,29 @@ it("policiesInEffect lists the default, and the types that differ", () => {
 		["temp", "nothing (from Pumps)"],
 	])
 	expect(ownPolicyTypes(g)).toEqual(["temp"])
+})
+
+it("fieldModeLeft counts down from 15 minutes", () => {
+	const start = Date.parse("2026-01-01T00:00:00Z")
+	const at = (value: number, min: number) =>
+		fieldModeLeft(
+			node("n", "g", [newValue(PointType.FieldMode, "0", value, new Date(start).toISOString())]),
+			start + min * 60_000
+		)
+	expect([at(1, 0), at(1, 0.5), at(1, 14.5), at(1, 15), at(1, 60)]).toEqual([15, 15, 1, 0, 0])
+	// a clock behind the one that turned it on
+	expect(at(1, -30)).toBe(15)
+	expect(at(0, 1)).toBe(0)
+	expect(fieldModeLeft(node("n", "g"), start)).toBe(0)
+})
+
+it("customPolicies lists what the node sets itself", () => {
+	expect(customPolicies(node("n", "g"))).toEqual([])
+	// a policy set back to inherited, and one removed
+	const removed = { ...policy("volts", "all"), tombstone: 1 }
+	expect(customPolicies(node("n", "g", [policy("0", ""), removed]))).toEqual([])
+	expect(customPolicies(node("n", "g", [policy("temp", "change"), policy("0", "all")]))).toEqual([
+		"Default: store all",
+		"temp: changes",
+	])
 })

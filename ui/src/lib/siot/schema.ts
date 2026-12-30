@@ -82,6 +82,7 @@ export const PointType = {
 	Expires: "expires",
 	Expression: "expression",
 	FallbackServer: "fallbackServer",
+	FieldMode: "fieldMode",
 	FilePath: "filePath",
 	FirmwarePath: "firmwarePath",
 	FirstName: "firstName",

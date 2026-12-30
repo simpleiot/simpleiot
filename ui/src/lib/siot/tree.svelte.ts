@@ -12,10 +12,12 @@ import { edgeRole, isTombstone, type Node } from "./node.ts"
 import {
 	clearText,
 	DataType,
+	get,
 	getBestDesc,
 	getBool,
 	getText,
 	newText,
+	newValue,
 	updatePoints,
 	type Point,
 } from "./point.ts"
@@ -40,6 +42,7 @@ export type NodeOp =
 	| { kind: "add"; key: string; type: string | null }
 	| { kind: "message"; key: string; message: string }
 	| { kind: "delete"; key: string }
+	| { kind: "fieldMode"; key: string }
 	| { kind: "paste"; key: string }
 
 export interface NodeMsg {
@@ -1033,6 +1036,23 @@ export class TreeStore {
 		if (n.expDetail) {
 			this.onDetail?.(n.node, false)
 		}
+	}
+
+	// setFieldMode starts or stops storing every point of a node and those
+	// below it.
+	async setFieldMode(key: string, on: boolean) {
+		const n = this.find(key)
+		this.op = { kind: "none" }
+		if (!n) {
+			return
+		}
+		// later than the point it replaces, also when that came from a
+		// clock that is ahead
+		const last = get(n.node.points, PointType.FieldMode, "0")
+		const time = Math.max(Date.now(), last ? Date.parse(last.time) + 1 : 0)
+		await this.sendPoints(n.node.id, [
+			newValue(PointType.FieldMode, "0", on ? 1 : 0, new Date(time).toISOString()),
+		])
 	}
 
 	async sendMessage(key: string, message: string) {

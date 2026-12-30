@@ -12,15 +12,19 @@ const recordDefaultPeriod = 60
 // builtIn is the policy for samples when no node sets one
 const builtIn: RecordPolicy = { policy: "slope", period: 600, minChange: 0 }
 
-// recordPolicies are the values recordPolicy takes, with their labels
+// recordPolicies are the values recordPolicy takes, with their labels. The
+// last one only means something for a named type.
 export const recordPolicies = [
 	["all", "store all"],
 	["none", "store none"],
 	["period", "one per period"],
 	["change", "changes"],
-	["slope", "steps, peaks, and valleys"],
-	["sample", "sample (use default or inherited)"],
+	["slope", "shape (steps, peaks, bends)"],
+	["sample", "treat as a reading"],
 ] as const
+
+// defaultPolicies are those a node's default can be
+export const defaultPolicies = recordPolicies.filter(([value]) => value !== "sample")
 
 export interface RecordPolicy {
 	policy: string
@@ -28,6 +32,22 @@ export interface RecordPolicy {
 	minChange: number
 	// from is the node that sets the policy, and unset for the built-in one
 	from?: Node
+}
+
+// fieldModeMinutes is how long field mode stores every point of a node and
+// those below it
+export const fieldModeMinutes = 15
+
+// fieldModeLeft returns the minutes, rounded up, that field mode stays on for
+// a node, 0 when it is off. The store turns it off; the time is checked here
+// as well for a node whose instance is out of touch.
+export function fieldModeLeft(node: Node, now: number): number {
+	const p = live(node.points, PointType.FieldMode, "0")
+	if (!p || p.value === 0) {
+		return 0
+	}
+	const left = Math.ceil(fieldModeMinutes - (now - Date.parse(p.time)) / 60_000)
+	return Math.min(Math.max(left, 0), fieldModeMinutes)
 }
 
 function live(points: readonly Point[], type: string, key: string): Point | undefined {
@@ -122,7 +142,12 @@ const same = (a: RecordPolicy, b: RecordPolicy) =>
 // recordTypes lists the point types of a node a policy can name, leaving out
 // the policy points themselves.
 export function recordTypes(node: Node): string[] {
-	const own: string[] = [PointType.RecordPolicy, PointType.RecordPeriod, PointType.RecordMinChange]
+	const own: string[] = [
+		PointType.RecordPolicy,
+		PointType.RecordPeriod,
+		PointType.RecordMinChange,
+		PointType.FieldMode,
+	]
 	return pointTypes(node).filter((t) => !own.includes(t))
 }
 
@@ -153,7 +178,7 @@ export function describePolicy(p: RecordPolicy, id: string): string {
 			change:
 				(p.minChange > 0 ? `changes of ${String(p.minChange)} or more` : "any change") +
 				`, and ${every}`,
-			slope: `steps, peaks, and valleys, and ${every}`,
+			slope: `shape (steps, peaks, bends), and ${every}`,
 		}[p.policy] ?? p.policy
 	if (!p.from) {
 		return `${what} (built-in default)`
@@ -167,6 +192,19 @@ export function ownPolicyTypes(node: Node): string[] {
 		.filter((p) => p.type === PointType.RecordPolicy && p.key !== "0" && p.tombstone % 2 === 0)
 		.map((p) => p.key)
 		.sort()
+}
+
+// customPolicies says what a node's own policies are, the default first. It is
+// empty for a node that only follows those above it.
+export function customPolicies(node: Node): string[] {
+	return ["0", ...ownPolicyTypes(node)].flatMap((type) => {
+		const value = live(node.points, PointType.RecordPolicy, type)?.text ?? ""
+		if (value === "") {
+			return []
+		}
+		const label = recordPolicies.find(([v]) => v === value)?.[1] ?? value
+		return [`${type === "0" ? "Default" : type}: ${label}`]
+	})
 }
 
 // usesSettings reports whether a node's own policy under a key has a period

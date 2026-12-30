@@ -215,7 +215,7 @@ on the same point.
 The names that are renamed are `description`, `type`, `name`, `period`, `uri`,
 `prefix`, `counterDelta`, `maxSeries`, `tag`, `disabled`, `error`, `errorCount`,
 `errorCountReset`, `connected`, `debug`, `log`, `nodeType`, `recordPolicy`,
-`recordPeriod`, and `recordMinChange`.
+`recordPeriod`, `recordMinChange`, and `fieldMode`.
 
 Prometheus convention is to namespace and unit-suffix a metric name, so a
 collision means the metric is worth renaming at the source. Doing that is better

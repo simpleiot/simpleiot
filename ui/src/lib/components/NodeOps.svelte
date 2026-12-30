@@ -4,6 +4,7 @@
 	// whichever operation is in progress.
 	import ClipboardIcon from "@lucide/svelte/icons/clipboard"
 	import CirclePlus from "@lucide/svelte/icons/circle-plus"
+	import CircleDot from "@lucide/svelte/icons/circle-dot"
 	import Copy from "@lucide/svelte/icons/copy"
 	import Link from "@lucide/svelte/icons/link"
 	import List from "@lucide/svelte/icons/list"
@@ -12,6 +13,7 @@
 	import { resolve } from "$app/paths"
 	import { registry } from "#lib/nodes/index.ts"
 	import { edgeRole } from "#lib/siot/node.ts"
+	import { fieldModeLeft, fieldModeMinutes } from "#lib/siot/record.ts"
 	import { store } from "#lib/siot/store.ts"
 	import { writeClipboard } from "#lib/siot/tree.svelte.ts"
 	import type { TreeNode } from "#lib/siot/tree.ts"
@@ -24,6 +26,17 @@
 	const canAdd = $derived(registry.hasChildren(t.node.type))
 	const addable = $derived(registry.addableUnder(t.node.type))
 	const viewRaw = $derived(store.edit?.key === t.key && store.edit.viewRaw)
+
+	const fieldMode = $derived(fieldModeLeft(t.node, store.now))
+
+	// a node with others below it can hold many points, so it asks first
+	function toggleFieldMode() {
+		if (fieldMode === 0 && t.hasChildren) {
+			store.op = { kind: "fieldMode", key: t.key }
+		} else {
+			void store.setFieldMode(t.key, fieldMode === 0)
+		}
+	}
 
 	const deleteQuestion = $derived(
 		{
@@ -141,6 +154,17 @@
 			<button class="btn gray" onclick={() => store.cancelOp()}>no</button>
 		</div>
 	</div>
+{:else if op?.kind === "fieldMode"}
+	<div class="op inline-op">
+		<span
+			>Store every point of this node and all nodes below it for {fieldModeMinutes} minutes? This can
+			use a lot of data on a metered connection.</span
+		>
+		<div class="button-row">
+			<button class="btn blue" onclick={() => void store.setFieldMode(t.key, true)}>yes</button>
+			<button class="btn gray" onclick={() => store.cancelOp()}>no</button>
+		</div>
+	</div>
 {:else if op?.kind === "paste"}
 	<div class="op inline-op">
 		<span>{paste.text}</span>
@@ -181,6 +205,13 @@
 			</ToolButton>
 			<ToolButton label="Paste" onclick={() => (store.op = { kind: "paste", key: t.key })}>
 				<ClipboardIcon size={20} />
+			</ToolButton>
+			<ToolButton
+				label={fieldMode > 0 ? `Stop field mode (${String(fieldMode)} min left)` : "Field mode"}
+				pressed={fieldMode > 0}
+				onclick={toggleFieldMode}
+			>
+				<CircleDot size={20} />
 			</ToolButton>
 			<ToolButton label="Raw" pressed={viewRaw} onclick={() => store.toggleRaw(t.key)}>
 				<List size={20} />

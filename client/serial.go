@@ -1170,7 +1170,8 @@ exitSerialClient:
 						data.PointTypeTimeout,
 						data.PointTypeLogConsole,
 						data.PointTypeFirmwarePath,
-						data.PointTypeFwAttemptHash:
+						data.PointTypeFwAttemptHash,
+						data.PointTypeFieldMode:
 						continue
 					}
 

@@ -14,6 +14,7 @@
 		options,
 		extra = [],
 		extraLabel = "on this node",
+		emptyLabel = "(none)",
 	}: {
 		type: string
 		key?: string
@@ -22,6 +23,8 @@
 		options: readonly (readonly [string, string])[]
 		extra?: readonly string[]
 		extraLabel?: string
+		// emptyLabel says what it means to choose nothing
+		emptyLabel?: string
 	} = $props()
 
 	const ctx = inputContext()
@@ -49,7 +52,7 @@
 
 <Label {label} {id} edited={ctx.edited(type, key)}>
 	<select {id} value={selected} {onchange}>
-		<option value="">(none)</option>
+		<option value="">{emptyLabel}</option>
 		{#each options as [value, text] (value)}
 			<option {value}>{text}</option>
 		{/each}
