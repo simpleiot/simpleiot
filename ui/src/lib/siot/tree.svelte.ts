@@ -19,6 +19,7 @@ import {
 	updatePoints,
 	type Point,
 } from "./point.ts"
+import { ancestorLevels } from "./record.ts"
 import { PointType } from "./schema.ts"
 import * as tree from "./tree.ts"
 import type { Forest, TreeNode } from "./tree.ts"
@@ -652,6 +653,42 @@ export class TreeStore {
 			}
 		}
 		return undefined
+	}
+
+	// nodesAbove fetches the nodes a node can inherit from, nearest first.
+	nodesAbove(node: Node): Promise<Node[][]> {
+		return ancestorLevels(
+			node,
+			(id) => this.#nodeEdges(id),
+			(type) => registry.get(type)?.isInstance ?? false
+		)
+	}
+
+	// #nodeEdges fetches a node once for each of its parents, through every
+	// anchor it can be reached from. It is empty for a node out of reach.
+	async #nodeEdges(id: string): Promise<Node[]> {
+		const c = this.#conn
+		if (!c) {
+			throw new Error("not connected")
+		}
+		const byParent = new Map<string, Node>()
+		let failure: unknown
+		let answered = false
+		for (const anchor of this.anchors) {
+			try {
+				for (const n of await c.getNodes(anchor, "all", id, 0)) {
+					byParent.set(n.parent, n)
+				}
+				answered = true
+			} catch (err) {
+				// not under this anchor, unless every one fails
+				failure = err
+			}
+		}
+		if (!answered && !c.connected) {
+			throw failure
+		}
+		return [...byParent.values()]
 	}
 
 	#edgePoints(items: { nodeId: string; parentId: string; points: Point[] }[]) {

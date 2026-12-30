@@ -83,6 +83,12 @@ type DbJetStream struct {
 	// own boundary, by this instance or its upstream. A downstream
 	// instance cannot write there, so it is what ownedHere trusts.
 	localPoints map[string]bool
+	// skippedTips holds the current values that are not stored, because of
+	// a recording policy or because the sender asked (see record.go)
+	skippedTips map[string]map[pointID]bool
+
+	// rec applies the recording policies (see record.go)
+	rec *recorder
 
 	// streams caches handles for origin streams this instance has
 	// ensured, so the ensure path hits the JetStream API once per
@@ -197,6 +203,8 @@ func NewJetStreamDb(nc *nats.Conn, rootID string, cfg JsConfig) (*DbJetStream, e
 		pointCache:  make(map[string]data.Points),
 		pointOrigin: make(map[string]map[string]string),
 		localPoints: make(map[string]bool),
+		skippedTips: make(map[string]map[pointID]bool),
+		rec:         newRecorder(),
 		streams:     make(map[string]jetstream.Stream),
 		states:      make(map[string]jetstream.Stream),
 		held:        make(map[string]map[string]heldReplica),
@@ -390,6 +398,12 @@ func (db *DbJetStream) compressionDescription() string {
 // the ADR-7 tip merge rule. It returns true if the point became the
 // current tip.
 func (db *DbJetStream) mergePointTip(nodeID string, pIn data.Point, origin string) bool {
+	return db.mergeTip(nodeID, pIn, origin, true)
+}
+
+// mergeTip is mergePointTip for a point that may not be stored, which stored
+// says.
+func (db *DbJetStream) mergeTip(nodeID string, pIn data.Point, origin string, stored bool) bool {
 	if pIn.Key == "" {
 		pIn.Key = "0"
 	}
@@ -397,6 +411,13 @@ func (db *DbJetStream) mergePointTip(nodeID string, pIn data.Point, origin strin
 
 	db.pointMu.Lock()
 	defer db.pointMu.Unlock()
+
+	changed := func() {
+		db.setTipStored(nodeID, idOf(pIn), origin, stored)
+		if isRecordPoint(pIn.Type) {
+			db.rec.policyGen.Add(1)
+		}
+	}
 
 	origins := db.pointOrigin[nodeID]
 	if origins == nil {
@@ -416,12 +437,14 @@ func (db *DbJetStream) mergePointTip(nodeID string, pIn data.Point, origin strin
 			npts[i] = pIn
 			db.pointCache[nodeID] = npts
 			origins[k] = origin
+			changed()
 			return true
 		}
 	}
 
 	db.pointCache[nodeID] = append(pts, pIn)
 	origins[k] = origin
+	changed()
 	return true
 }
 
@@ -464,7 +487,19 @@ func (db *DbJetStream) targetBoundaries(id string) (owner string, targets []stri
 // the node's owning boundary, copies them into the stream for each other
 // device in the node's delivery set, and updates the point cache.
 func (db *DbJetStream) nodePoints(id string, points data.Points) error {
+	return db.recordNodePoints(id, points, "")
+}
+
+// recordNodePoints is nodePoints for points whose sender said how to store
+// them: header is the client.RecordPolicyHeader of their message, or "". A
+// recording policy decides which are written (see record.go); the point
+// cache gets them all.
+func (db *DbJetStream) recordNodePoints(id string, points data.Points, header string) error {
 	points.Collapse()
+
+	lock := db.rec.nodeLock(id)
+	lock.Lock()
+	defer lock.Unlock()
 
 	origin := db.meta.RootID
 	boundary, targets := db.targetBoundaries(id)
@@ -485,6 +520,7 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 	}
 
 	ctx := context.Background()
+	anyStored := false
 
 	for _, pIn := range points {
 		if pIn.Time.IsZero() {
@@ -499,20 +535,14 @@ func (db *DbJetStream) nodePoints(id string, points data.Points) error {
 			continue
 		}
 
-		pts := data.Points{pIn}
-		encoded := pts.Encode()
-		for _, b := range targets {
-			subject := nodePointSubject(b, origin, id, pIn.Type, pIn.Key)
-			err = db.publish(ctx, subject, encoded)
-			if err != nil {
-				return fmt.Errorf("error publishing point to %v: %v", subject, err)
-			}
+		stored, err := db.recordPoint(ctx, id, targets, pIn, header)
+		if err != nil {
+			return err
 		}
-
-		db.mergePointTip(id, pIn, origin)
+		anyStored = anyStored || stored
 	}
 
-	if boundary == origin {
+	if boundary == origin && anyStored {
 		db.markLocalPoints(id)
 	}
 
@@ -773,9 +803,13 @@ func (db *DbJetStream) migrateBoundary(nodeID string, added, removed []string,
 	seed := boundaryCommon(added, targets)
 	purge := boundaryDiff(removed, targets)
 
-	db.pointMu.RLock()
-	pts := append(data.Points{}, db.pointCache[nodeID]...)
-	db.pointMu.RUnlock()
+	// what the node had stored is in the boundaries it is leaving and those
+	// it keeps
+	pts, err := db.storedValues(context.Background(), nodeID,
+		append(append([]string{}, removed...), boundaryDiff(targets, added)...))
+	if err != nil {
+		return err
+	}
 
 	children := db.edgeCache.Children(nodeID)
 
@@ -1432,7 +1466,9 @@ func (db *DbJetStream) reset() error {
 	db.pointCache = make(map[string]data.Points)
 	db.pointOrigin = make(map[string]map[string]string)
 	db.localPoints = make(map[string]bool)
+	db.skippedTips = make(map[string]map[pointID]bool)
 	db.pointMu.Unlock()
+	db.rec.reset()
 	db.streamMu.Lock()
 	db.streams = make(map[string]jetstream.Stream)
 	db.states = make(map[string]jetstream.Stream)

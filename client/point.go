@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -49,6 +51,69 @@ func SendEdgePoints(nc *nats.Conn, nodeID, parentID string, points data.Points, 
 // separate NATS message with type/key appended to the subject:
 // <baseSubject>.<type>.<key>
 func SendPoints(nc *nats.Conn, baseSubject string, points data.Points, ack bool) error {
+	return sendPoints(nc, baseSubject, points, ack, nil)
+}
+
+// SendSamples sends points a client publishes about its own node, or a child
+// node it runs, and marks them as samples so a recording policy can limit how
+// many are stored. config is the client's struct for the node. A type that is
+// a field tagged record:"config" there is sent as a setting, which is always
+// stored; every other type is a sample, whether or not the struct has it. Tag
+// the settings the client itself writes, such as a reset it clears.
+func SendSamples(nc *nats.Conn, nodeID string, config any, points data.Points, ack bool) error {
+	settings := recordConfigTypes(config)
+	return sendPoints(nc, SubjectNodePoints(nodeID), points, ack, func(p data.Point) string {
+		if settings[p.Type] {
+			return ""
+		}
+		return data.PointValueRecordSample
+	})
+}
+
+// SendNodePointsPolicy sends node points that all carry one value of
+// RecordPolicyHeader. A client uses it when it decides for itself which
+// points are stored.
+func SendNodePointsPolicy(nc *nats.Conn, nodeID, policy string, points data.Points, ack bool) error {
+	return sendPoints(nc, SubjectNodePoints(nodeID), points, ack,
+		func(data.Point) string { return policy })
+}
+
+// samplePolicy marks every point as a sample
+func samplePolicy(data.Point) string { return data.PointValueRecordSample }
+
+// recordConfigCache keeps the result of recordConfigTypes by struct type
+var recordConfigCache sync.Map
+
+// recordConfigTypes returns the point types a client's struct tags as
+// configuration
+func recordConfigTypes(config any) map[string]bool {
+	t := reflect.TypeOf(config)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil
+	}
+	if c, ok := recordConfigCache.Load(t); ok {
+		return c.(map[string]bool)
+	}
+
+	ret := map[string]bool{}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if typ := f.Tag.Get("point"); typ != "" && f.Tag.Get("record") == "config" {
+			ret[typ] = true
+		}
+	}
+	recordConfigCache.Store(t, ret)
+	return ret
+}
+
+// sendPoints sends points as SendPoints does. policy, when set, returns the
+// RecordPolicyHeader for a point, "" for none.
+func sendPoints(nc *nats.Conn, baseSubject string, points data.Points, ack bool,
+	policy func(data.Point) string) error {
+
 	for _, p := range points {
 		if p.Time.IsZero() {
 			p.Time = time.Now()
@@ -69,8 +134,15 @@ func SendPoints(nc *nats.Conn, baseSubject string, points data.Points, ack bool)
 			return fmt.Errorf("point %v.%v: %w", typ, key, err)
 		}
 
+		m := &nats.Msg{Subject: subject, Data: d}
+		if policy != nil {
+			if v := policy(p); v != "" {
+				m.Header = nats.Header{RecordPolicyHeader: []string{v}}
+			}
+		}
+
 		if ack {
-			msg, err := nc.Request(subject, d, pointAckTimeout)
+			msg, err := nc.RequestMsg(m, pointAckTimeout)
 			if err != nil {
 				return err
 			}
@@ -78,7 +150,7 @@ func SendPoints(nc *nats.Conn, baseSubject string, points data.Points, ack bool)
 				return errors.New(string(msg.Data))
 			}
 		} else {
-			if err := nc.Publish(subject, d); err != nil {
+			if err := nc.PublishMsg(m); err != nil {
 				return err
 			}
 		}

@@ -46,6 +46,8 @@ export interface EditorProps {
 	// resolveNode fetches one by ID that may not be on the page
 	searchNodes: (query: string, type?: string) => Promise<NodeMatch[]>
 	resolveNode: (id: string) => Promise<Node | undefined>
+	// nodesAbove fetches the nodes a node can inherit from, nearest first
+	nodesAbove: (node: Node) => Promise<Node[][]>
 	// onEditPoints records edits to save; onSendPoints sends points at once
 	onEditPoints: (points: Point[]) => void
 	onSendPoints: (points: Point[]) => void

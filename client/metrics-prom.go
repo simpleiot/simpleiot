@@ -108,7 +108,7 @@ func (m *MetricsClient) checkPromDefaults() {
 			data.BoolToFloat(m.config.CounterDelta)),
 	}
 
-	if err := SendNodePoints(m.nc, m.config.ID, pts, false); err != nil {
+	if err := SendSamples(m.nc, m.config.ID, m.config, pts, false); err != nil {
 		log.Println("Metrics: error sending prometheus defaults:", err)
 	}
 }
@@ -149,7 +149,7 @@ func (m *MetricsClient) promPeriodic() {
 
 	pts, errMsg := m.promPoints(samples)
 
-	if err := SendNodePoints(m.nc, m.config.ID, pts, false); err != nil {
+	if err := SendSamples(m.nc, m.config.ID, m.config, pts, false); err != nil {
 		log.Println("Metrics: error sending points:", err)
 	}
 
@@ -392,8 +392,8 @@ func (m *MetricsClient) setError(msg string) {
 
 	m.lastError = msg
 
-	err := SendNodePoint(m.nc, m.config.ID,
-		data.NewPointString(data.PointTypeError, "", msg), false)
+	err := SendSamples(m.nc, m.config.ID, m.config,
+		data.Points{data.NewPointString(data.PointTypeError, "", msg)}, false)
 	if err != nil {
 		log.Println("Metrics: error sending error point:", err)
 	}

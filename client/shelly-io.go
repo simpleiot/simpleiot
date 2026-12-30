@@ -553,11 +553,11 @@ func shellyPhasePoints(key string, actPower, aprtPower, voltage, current, pf, fr
 type ShellyIo struct {
 	ID          string             `node:"id"`
 	Parent      string             `node:"parent"`
-	Description string             `point:"description"`
+	Description string             `point:"description" record:"config"`
 	DeviceID    string             `point:"deviceID"`
-	Type        string             `point:"type"`
-	Generation  int                `point:"gen"`
-	IP          string             `point:"ip"`
+	Type        string             `point:"type" record:"config"`
+	Generation  int                `point:"gen" record:"config"`
+	IP          string             `point:"ip" record:"config"`
 	Switch      map[string]bool    `point:"switch"`
 	SwitchSet   map[string]bool    `point:"switchSet"`
 	Light       map[string]bool    `point:"light"`

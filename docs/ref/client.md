@@ -93,6 +93,41 @@ This relieves the burden on the client from managing the addition/removal of
 client functionality. Thus, it is very important that clients stop cleanly and
 release resources in case they are restarted.
 
+## Samples and settings
+
+A [recording policy](store.md#recording-policy) can limit how many readings are
+stored, and must not delay a setting. Only the sender knows which a point is, so
+a client publishes to its own nodes with `SendSamples`, passing its config
+struct:
+
+```go
+err := client.SendSamples(nc, config.ID, config, points, false)
+```
+
+Every point is marked as a sample except the types tagged as configuration in
+the struct. Tag the configuration that the client itself writes, such as a reset
+it clears:
+
+```go
+ErrorCount      int  `point:"errorCount"`
+ErrorCountReset bool `point:"errorCountReset" record:"config"`
+```
+
+Points sent any other way are settings, and are stored. A client that decides
+for itself what to store uses `SendNodePointsPolicy`, which marks every point in
+the call with `all` or `none`.
+
+A client outside Simple IoT that connects over NATS can set the
+`Siot-Record-Policy: sample` header on each message, or say the same once with
+points on its node, which costs less on a slow or metered link and is the only
+way for an MQTT client:
+
+```yaml
+recordPolicy:
+  temp: sample
+  voltage: sample
+```
+
 ## Message echo
 
 Clients need to be aware of the "echo" problem as they typically subscribe as

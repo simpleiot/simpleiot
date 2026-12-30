@@ -23,9 +23,9 @@ type ModbusIo struct {
 	ErrorCount         int     `point:"errorCount"`
 	ErrorCountCRC      int     `point:"errorCountCRC"`
 	ErrorCountEOF      int     `point:"errorCountEOF"`
-	ErrorCountReset    bool    `point:"errorCountReset"`
-	ErrorCountCRCReset bool    `point:"errorCountCRCReset"`
-	ErrorCountEOFReset bool    `point:"errorCountEOFReset"`
+	ErrorCountReset    bool    `point:"errorCountReset" record:"config"`
+	ErrorCountCRCReset bool    `point:"errorCountCRCReset" record:"config"`
+	ErrorCountEOFReset bool    `point:"errorCountEOFReset" record:"config"`
 }
 
 // scaleFactor returns the scale to apply to register values. A scale of zero

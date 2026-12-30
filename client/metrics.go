@@ -27,13 +27,13 @@ type Metrics struct {
 	Description string `point:"description"`
 	Type        string `point:"type"`
 	Name        string `point:"name"`
-	Period      int    `point:"period"`
+	Period      int    `point:"period" record:"config"`
 
 	// Prometheus scrape config, used when Type is prometheus
 	URI          string   `point:"uri"`
 	Prefixes     []string `point:"prefix"`
-	CounterDelta bool     `point:"counterDelta"`
-	MaxSeries    int      `point:"maxSeries"`
+	CounterDelta bool     `point:"counterDelta" record:"config"`
+	MaxSeries    int      `point:"maxSeries" record:"config"`
 }
 
 // MetricsClient is a SIOT client used to collect system or app metrics
@@ -96,7 +96,7 @@ func (m *MetricsClient) Run() error {
 				data.NewPointFloat(data.PointTypePeriod, "", float64(m.config.Period)),
 			}
 
-			err := SendPoints(m.nc, SubjectNodePoints(m.config.ID), points, false)
+			err := SendSamples(m.nc, m.config.ID, m.config, points, false)
 			if err != nil {
 				log.Println("Error sending metrics period:", err)
 			}
@@ -209,7 +209,7 @@ func (m *MetricsClient) sysStart() {
 			data.NewPointString(data.PointTypeHost, data.PointKeyVirtualizationSystem, hostStat.VirtualizationSystem),
 			data.NewPointString(data.PointTypeHost, data.PointKeyVirtualizationRole, hostStat.VirtualizationRole),
 		}
-		err = SendNodePoints(m.nc, m.config.ID, pts, false)
+		err = SendSamples(m.nc, m.config.ID, m.config, pts, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}
@@ -221,7 +221,7 @@ func (m *MetricsClient) sysStart() {
 	} else {
 		pt := data.NewPointFloat(data.PointTypeMetricSysMem, data.PointKeyTotal, float64(vm.Total))
 
-		err = SendNodePoint(m.nc, m.config.ID, pt, false)
+		err = SendSamples(m.nc, m.config.ID, m.config, data.Points{pt}, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}
@@ -230,7 +230,7 @@ func (m *MetricsClient) sysStart() {
 	// the scale a cooling device state is measured against does not change
 	// while the system runs, so collect it here rather than every period
 	if pts := sysCoolingMax(); len(pts) > 0 {
-		err = SendNodePoints(m.nc, m.config.ID, pts, false)
+		err = SendSamples(m.nc, m.config.ID, m.config, pts, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}
@@ -327,7 +327,7 @@ func (m *MetricsClient) sysPeriodic() {
 	pts = append(pts, sysPower()...)
 	pts = append(pts, sysCPUFreqs()...)
 
-	err = SendNodePoints(m.nc, m.config.ID, pts, false)
+	err = SendSamples(m.nc, m.config.ID, m.config, pts, false)
 	if err != nil {
 		log.Println("Metrics: error sending points:", err)
 	}
@@ -668,7 +668,7 @@ func (m *MetricsClient) appPeriodic(procName string) {
 			data.NewPointFloat(data.PointTypeMetricAppNumGoroutine, "", float64(numGoRoutine)),
 		}
 
-		err := SendNodePoints(m.nc, m.config.ID, pts, false)
+		err := SendSamples(m.nc, m.config.ID, m.config, pts, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}
@@ -735,7 +735,7 @@ func (m *MetricsClient) appPeriodic(procName string) {
 			pts = append(pts, data.NewPointFloat(data.PointTypeCount, "", float64(procCount)))
 		}
 
-		err = SendNodePoints(m.nc, m.config.ID, pts, false)
+		err = SendSamples(m.nc, m.config.ID, m.config, pts, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}
@@ -820,7 +820,7 @@ func (m *MetricsClient) allProcPeriodic() {
 			i++
 		}
 
-		err = SendNodePoints(m.nc, m.config.ID, pts, false)
+		err = SendSamples(m.nc, m.config.ID, m.config, pts, false)
 		if err != nil {
 			log.Println("Metrics: error sending points:", err)
 		}

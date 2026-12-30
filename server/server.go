@@ -374,6 +374,9 @@ func (s *Server) Run() error {
 	// ====================================
 	auth := s.auth
 
+	// storeDone is closed when the store has written what it held
+	storeDone := make(chan struct{})
+
 	// NewServer has already started the NATS server
 	if s.natsServer != nil {
 		g.Add(func() error {
@@ -384,6 +387,11 @@ func (s *Server) Run() error {
 		}, func(_ error) {
 			go func() {
 				storeWg.Wait()
+				select {
+				case <-storeDone:
+				case <-time.After(10 * time.Second):
+					log.Println("Timeout waiting for the store to stop")
+				}
 				s.natsServer.Shutdown()
 				logLS("LS: Shutdown: nats server")
 			}()
@@ -427,6 +435,7 @@ func (s *Server) Run() error {
 	siotWaitCtx, siotWaitCancel := context.WithTimeout(context.Background(), time.Second*10)
 
 	g.Add(func() error {
+		defer close(storeDone)
 		err := siotStore.Run()
 		logLS("LS: Exited: store")
 		return err

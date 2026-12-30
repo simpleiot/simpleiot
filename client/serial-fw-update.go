@@ -204,8 +204,8 @@ func (sd *SerialDevClient) fwPublishProgress(p int) {
 	if p == sd.fw.progress {
 		return
 	}
-	err := SendNodePoint(sd.nc, sd.config.ID,
-		data.NewPointFloat(data.PointTypeProgress, "", float64(p)), false)
+	err := SendSamples(sd.nc, sd.config.ID, sd.config,
+		data.Points{data.NewPointFloat(data.PointTypeProgress, "", float64(p))}, false)
 	if err != nil {
 		log.Println("Serial: error sending progress point:", err)
 		return

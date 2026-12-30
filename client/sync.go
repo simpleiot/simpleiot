@@ -24,7 +24,7 @@ type Sync struct {
 	// PubKey is this instance's device key, shown so it can be enrolled on
 	// the upstream. The client maintains it; the key is used whenever no
 	// AuthToken is set.
-	PubKey string `point:"pubKey"`
+	PubKey string `point:"pubKey" record:"config"`
 	// EnrollToken lets an instance whose key is not enrolled ask the
 	// upstream for a credential; see docs/user/sync.md.
 	EnrollToken string `point:"enrollToken"`
@@ -41,14 +41,14 @@ type Sync struct {
 	Online         bool `point:"online"`
 	Disabled       bool `point:"disabled"`
 	SyncCount      int  `point:"syncCount"`
-	SyncCountReset bool `point:"syncCountReset"`
+	SyncCountReset bool `point:"syncCountReset" record:"config"`
 	// TxBytes and RxBytes total the traffic on the upstream
 	// connection, including TLS and NATS protocol overhead. The client
 	// maintains them and reports every BytesReportPeriod seconds.
 	TxBytes      float64 `point:"txBytes"`
 	RxBytes      float64 `point:"rxBytes"`
-	TxBytesReset bool    `point:"txBytesReset"`
-	RxBytesReset bool    `point:"rxBytesReset"`
+	TxBytesReset bool    `point:"txBytesReset" record:"config"`
+	RxBytesReset bool    `point:"rxBytesReset" record:"config"`
 	// BytesReportPeriod is how often, in seconds, TxBytes and RxBytes
 	// are reported. Unset reports hourly.
 	BytesReportPeriod float64 `point:"bytesReportPeriod"`
@@ -230,7 +230,7 @@ done:
 					data.NewPointFloat(data.PointTypeSyncCountReset, "", 0),
 				}
 
-				err = SendPoints(up.nc, SubjectNodePoints(up.config.ID), points, false)
+				err = SendSamples(up.nc, up.config.ID, up.config, points, false)
 				if err != nil {
 					log.Println("Error resetting sync count:", err)
 				}
@@ -241,8 +241,8 @@ done:
 				up.counter.SetSent(0)
 				up.reportBytes()
 
-				err = SendNodePoint(up.nc, up.config.ID,
-					data.NewPointFloat(data.PointTypeTxBytesReset, "", 0), false)
+				err = SendSamples(up.nc, up.config.ID, up.config,
+					data.Points{data.NewPointFloat(data.PointTypeTxBytesReset, "", 0)}, false)
 				if err != nil {
 					log.Println("Error resetting sync tx bytes:", err)
 				}
@@ -253,8 +253,8 @@ done:
 				up.counter.SetRecv(0)
 				up.reportBytes()
 
-				err = SendNodePoint(up.nc, up.config.ID,
-					data.NewPointFloat(data.PointTypeRxBytesReset, "", 0), false)
+				err = SendSamples(up.nc, up.config.ID, up.config,
+					data.Points{data.NewPointFloat(data.PointTypeRxBytesReset, "", 0)}, false)
 				if err != nil {
 					log.Println("Error resetting sync rx bytes:", err)
 				}
@@ -340,8 +340,8 @@ func (up *SyncClient) connect() error {
 			opts.NkeySign = DeviceSigner(up.nc)
 			if pubKey != up.config.PubKey {
 				up.config.PubKey = pubKey
-				err := SendNodePoint(up.nc, up.config.ID,
-					data.NewPointString(data.PointTypePubKey, "", pubKey), false)
+				err := SendSamples(up.nc, up.config.ID, up.config,
+					data.Points{data.NewPointString(data.PointTypePubKey, "", pubKey)}, false)
 				if err != nil {
 					log.Println("Error sending sync pubKey:", err)
 				}
@@ -377,7 +377,7 @@ func (up *SyncClient) reportBytes() {
 	up.config.TxBytes = sent
 	up.config.RxBytes = recv
 
-	err := SendPoints(up.nc, SubjectNodePoints(up.config.ID), data.Points{
+	err := SendSamples(up.nc, up.config.ID, up.config, data.Points{
 		data.NewPointFloat(data.PointTypeTxBytes, "", sent),
 		data.NewPointFloat(data.PointTypeRxBytes, "", recv),
 	}, false)
@@ -425,8 +425,8 @@ func (up *SyncClient) setError(msg string) {
 		return
 	}
 	up.config.Error = msg
-	err := SendNodePoint(up.nc, up.config.ID,
-		data.NewPointString(data.PointTypeError, "", msg), false)
+	err := SendSamples(up.nc, up.config.ID, up.config,
+		data.Points{data.NewPointString(data.PointTypeError, "", msg)}, false)
 	if err != nil {
 		log.Println("Error sending sync error:", err)
 	}
@@ -439,8 +439,8 @@ func (up *SyncClient) setOnline(online bool) {
 		return
 	}
 	up.config.Online = online
-	err := SendNodePoint(up.nc, up.config.ID,
-		data.NewPointFloat(data.PointTypeOnline, "", data.BoolToFloat(online)), false)
+	err := SendSamples(up.nc, up.config.ID, up.config,
+		data.Points{data.NewPointFloat(data.PointTypeOnline, "", data.BoolToFloat(online))}, false)
 	if err != nil {
 		log.Println("Error sending sync online:", err)
 	}
@@ -476,7 +476,7 @@ func (up *SyncClient) startSession() {
 	points := data.Points{
 		data.NewPointFloat(data.PointTypeSyncCount, "", float64(up.sessions)),
 	}
-	err := SendPoints(up.nc, SubjectNodePoints(up.config.ID), points, false)
+	err := SendSamples(up.nc, up.config.ID, up.config, points, false)
 	if err != nil {
 		log.Println("Error sending sync count:", err)
 	}

@@ -127,8 +127,8 @@ func (sioc *ShellyIOClient) Run() error {
 
 		if sioc.config.Description == "" && config.Name != "" {
 			sioc.config.Description = config.Name
-			err := SendNodePoint(sioc.nc, sioc.config.ID,
-				data.NewPointString(data.PointTypeDescription, "", config.Name), false)
+			err := SendSamples(sioc.nc, sioc.config.ID, sioc.config,
+				data.Points{data.NewPointString(data.PointTypeDescription, "", config.Name)}, false)
 			if err != nil {
 				log.Println("Error sending shelly io description:", err)
 			}
@@ -292,8 +292,8 @@ func (sioc *ShellyIOClient) setOffline(offline bool) {
 		log.Printf("Shelly device %v is online", sioc.config.Description)
 	}
 	sioc.config.Offline = offline
-	err := SendNodePoint(sioc.nc, sioc.config.ID,
-		data.NewPointFloat(data.PointTypeOffline, "", data.BoolToFloat(offline)), false)
+	err := SendSamples(sioc.nc, sioc.config.ID, sioc.config,
+		data.Points{data.NewPointFloat(data.PointTypeOffline, "", data.BoolToFloat(offline))}, false)
 	if err != nil {
 		log.Println("ShellyIO: error sending node point:", err)
 	}
@@ -326,7 +326,7 @@ func (sioc *ShellyIOClient) syncDeviceInfo() {
 	if len(pts) == 0 {
 		return
 	}
-	if err := SendNodePoints(sioc.nc, sioc.config.ID, pts, false); err != nil {
+	if err := SendSamples(sioc.nc, sioc.config.ID, sioc.config, pts, false); err != nil {
 		log.Println("shelly io: error sending device info:", err)
 	}
 }
@@ -400,7 +400,7 @@ func (sioc *ShellyIOClient) publish(points data.Points) {
 	if err != nil {
 		log.Println("shelly io: error merging newPoints:", err)
 	}
-	err = SendNodePoints(sioc.nc, sioc.config.ID, newPoints, false)
+	err = SendSamples(sioc.nc, sioc.config.ID, sioc.config, newPoints, false)
 	if err != nil {
 		log.Println("shelly io: error sending newPoints:", err)
 	}

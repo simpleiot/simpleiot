@@ -405,7 +405,11 @@ func (c *PointLinkClient) copy(p data.Point) bool {
 	}
 	p.Origin = c.config.ID
 
-	if err := SendNodePoint(c.nc, c.config.DestNodeID, p, false); err != nil {
+	// the original is already stored, so a policy on the destination may
+	// limit the copy
+	err = SendNodePointsPolicy(c.nc, c.config.DestNodeID, data.PointValueRecordSample,
+		data.Points{p}, false)
+	if err != nil {
 		log.Printf("Point link %v: error sending point: %v", c.config.Description, err)
 		return false
 	}

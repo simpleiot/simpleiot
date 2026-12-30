@@ -41,15 +41,15 @@ type Modbus struct {
 	// server. It is unrelated to the SIOT node ID above.
 	ServerID           int        `point:"id"`
 	PollPeriod         int        `point:"pollPeriod"`
-	Timeout            int        `point:"timeout"`
+	Timeout            int        `point:"timeout" record:"config"`
 	Debug              int        `point:"debug"`
 	Disabled           bool       `point:"disabled"`
 	ErrorCount         int        `point:"errorCount"`
 	ErrorCountCRC      int        `point:"errorCountCRC"`
 	ErrorCountEOF      int        `point:"errorCountEOF"`
-	ErrorCountReset    bool       `point:"errorCountReset"`
-	ErrorCountCRCReset bool       `point:"errorCountCRCReset"`
-	ErrorCountEOFReset bool       `point:"errorCountEOFReset"`
+	ErrorCountReset    bool       `point:"errorCountReset" record:"config"`
+	ErrorCountCRCReset bool       `point:"errorCountCRCReset" record:"config"`
+	ErrorCountEOFReset bool       `point:"errorCountEOFReset" record:"config"`
 	IOs                []ModbusIo `child:"modbusIo"`
 }
 
@@ -375,8 +375,8 @@ func (c *ModbusClient) checkTimeout() {
 
 	c.config.Timeout = defaultModbusTimeout
 
-	err := SendNodePoint(c.nc, c.config.ID,
-		data.NewPointFloat(data.PointTypeTimeout, "", float64(c.config.Timeout)), true)
+	err := SendSamples(c.nc, c.config.ID, c.config, data.Points{
+		data.NewPointFloat(data.PointTypeTimeout, "", float64(c.config.Timeout))}, true)
 	if err != nil {
 		log.Println("Modbus: error sending corrected timeout:", err)
 	}
@@ -588,6 +588,15 @@ func (c *ModbusClient) ClosePort() {
 	c.serialPort = nil
 }
 
+// nodeConfig returns the config struct of the bus or one of its IOs, which
+// says which of its points are settings.
+func (c *ModbusClient) nodeConfig(nodeID string) any {
+	if nodeID == c.config.ID {
+		return c.config
+	}
+	return ModbusIo{}
+}
+
 // SendPoint sends a point over NATS. Points sent to an IO node carry the bus
 // node ID as their origin so the client manager does not feed them back to
 // this client as new input.
@@ -598,7 +607,7 @@ func (c *ModbusClient) SendPoint(nodeID, pointType string, value float64) error 
 		p.Origin = c.config.ID
 	}
 
-	return SendNodePoint(c.nc, nodeID, p, true)
+	return SendSamples(c.nc, nodeID, c.nodeConfig(nodeID), data.Points{p}, true)
 }
 
 // sendResetPoints zeroes an error count and clears the reset request that
@@ -615,7 +624,7 @@ func (c *ModbusClient) sendResetPoints(nodeID, countType, resetType string) {
 		}
 	}
 
-	if err := SendNodePoints(c.nc, nodeID, pts, true); err != nil {
+	if err := SendSamples(c.nc, nodeID, c.nodeConfig(nodeID), pts, true); err != nil {
 		log.Println("Modbus: error sending reset points:", err)
 	}
 }
@@ -989,13 +998,13 @@ func (c *ModbusClient) LogError(io *ModbusIo, err error) {
 	}
 
 	busPoint := data.NewPointFloat(errType, "", float64(busCount))
-	if err := SendNodePoint(c.nc, c.config.ID, busPoint, false); err != nil {
+	if err := SendSamples(c.nc, c.config.ID, c.config, data.Points{busPoint}, false); err != nil {
 		log.Println("Modbus: error sending bus error count:", err)
 	}
 
 	ioPoint := data.NewPointFloat(errType, "", float64(ioCount))
 	ioPoint.Origin = c.config.ID
-	if err := SendNodePoint(c.nc, io.ID, ioPoint, false); err != nil {
+	if err := SendSamples(c.nc, io.ID, *io, data.Points{ioPoint}, false); err != nil {
 		log.Println("Modbus: error sending IO error count:", err)
 	}
 }

@@ -76,7 +76,7 @@ type SerialDev struct {
 	// LogConsole mirrors every line received from the MCU to the server log.
 	// Shell protocol only.
 	LogConsole        bool   `point:"logConsole"`
-	MaxMessageLength  int    `point:"maxMessageLength"`
+	MaxMessageLength  int    `point:"maxMessageLength" record:"config"`
 	HRDestNode        string `point:"hrDest"`
 	SyncParent        bool   `point:"syncParent"`
 	Debug             int    `point:"debug"`
@@ -84,20 +84,20 @@ type SerialDev struct {
 	Error             string `point:"error"`
 	Log               string `point:"log"`
 	Rx                int    `point:"rx"`
-	RxReset           bool   `point:"rxReset"`
+	RxReset           bool   `point:"rxReset" record:"config"`
 	Tx                int    `point:"tx"`
-	TxReset           bool   `point:"txReset"`
+	TxReset           bool   `point:"txReset" record:"config"`
 	HrRx              int64  `point:"hrRx"`
-	HrRxReset         bool   `point:"hrRxReset"`
+	HrRxReset         bool   `point:"hrRxReset" record:"config"`
 	Uptime            int    `point:"uptime"`
 	ErrorCount        int    `point:"errorCount"`
-	ErrorCountReset   bool   `point:"errorCountReset"`
+	ErrorCountReset   bool   `point:"errorCountReset" record:"config"`
 	ErrorCountHR      int    `point:"errorCountHR"`
-	ErrorCountResetHR bool   `point:"errorCountResetHR"`
+	ErrorCountResetHR bool   `point:"errorCountResetHR" record:"config"`
 	Rate              bool   `point:"rate"`
 	RateHR            bool   `point:"rate"`
 	Connected         bool   `point:"connected"`
-	Download          string `point:"download"`
+	Download          string `point:"download" record:"config"`
 	Progress          int    `point:"progress"`
 	// FirmwarePath names a signed MCUboot image to install on the MCU.
 	// Shell protocol only; empty turns the feature off.
@@ -109,7 +109,7 @@ type SerialDev struct {
 	// FwAttemptHash is the hash (hex) of the last image staged on the MCU.
 	// An image with this hash that the MCU did not keep is not uploaded
 	// again, across restarts.
-	FwAttemptHash string `point:"fwAttemptHash"`
+	FwAttemptHash string `point:"fwAttemptHash" record:"config"`
 	Files         []File `child:"file"`
 }
 
@@ -129,7 +129,6 @@ type SerialDevClient struct {
 	newEdgePoints       chan NewPoints
 	wrSeq               byte // convention is we increment this right before sending a packet
 	lastSendStats       time.Time
-	natsSub             string
 	natsSubSerialPoints string
 	natsSubHRUp         string
 	parentSubscription  *nats.Subscription
@@ -178,8 +177,8 @@ func (sd *SerialDevClient) setConnected(connected bool) {
 		v = 1
 	}
 
-	err := SendNodePoint(sd.nc, sd.config.ID,
-		data.NewPointFloat(data.PointTypeConnected, "", v), false)
+	err := SendSamples(sd.nc, sd.config.ID, sd.config,
+		data.Points{data.NewPointFloat(data.PointTypeConnected, "", v)}, false)
 	if err != nil {
 		log.Println("Error sending connected point:", err)
 		return
@@ -197,7 +196,6 @@ func NewSerialDevClient(nc *nats.Conn, config SerialDev) Client {
 		stop:          make(chan struct{}),
 		newPoints:     make(chan NewPoints),
 		newEdgePoints: make(chan NewPoints),
-		natsSub:       SubjectNodePoints(config.ID),
 		sendPointsCh:  make(chan sendData),
 		fw:            newFwUpdate(),
 	}
@@ -214,7 +212,7 @@ func (sd *SerialDevClient) setError(errS string) {
 	}
 
 	p := data.NewPointString(data.PointTypeError, "", errS)
-	if err := SendNodePoint(sd.nc, sd.config.ID, p, false); err != nil {
+	if err := SendSamples(sd.nc, sd.config.ID, sd.config, data.Points{p}, false); err != nil {
 		log.Println("Serial: error sending error point:", err)
 		return
 	}
@@ -322,7 +320,7 @@ func (sd *SerialDevClient) sendPointsToDevice(seq byte, ack bool, sub string, pt
 		}
 
 		sd.config.Tx++
-		err = SendPoints(sd.nc, sd.natsSub,
+		err = SendSamples(sd.nc, sd.config.ID, sd.config,
 			data.Points{data.NewPointFloat(data.PointTypeTx, "", float64(sd.config.Tx))},
 			false)
 
@@ -375,14 +373,14 @@ func (sd *SerialDevClient) publishReadResults(points, adminPoints data.Points) {
 	}
 
 	if len(points) > 0 {
-		err := SendPoints(sd.nc, sd.natsSubSerialPoints, points, false)
+		err := sendPoints(sd.nc, sd.natsSubSerialPoints, points, false, samplePolicy)
 		if err != nil {
 			log.Println("Error sending points received from MCU:", err)
 		}
 	}
 
 	if len(adminPoints) > 0 {
-		err := SendPoints(sd.nc, sd.natsSub, adminPoints, false)
+		err := SendSamples(sd.nc, sd.config.ID, sd.config, adminPoints, false)
 		if err != nil {
 			log.Println("Error sending admin points:", err)
 		}
@@ -643,7 +641,7 @@ func (sd *SerialDevClient) Run() error {
 				l = serialMaxMessageLength
 			}
 			sd.config.MaxMessageLength = l
-			err := SendPoints(sd.nc, sd.natsSub,
+			err := SendSamples(sd.nc, sd.config.ID, sd.config,
 				data.Points{data.NewPointFloat(data.PointTypeMaxMessageLength, "", float64(l))}, true)
 			if err != nil {
 				log.Println("Error sending max message len message:", err)
@@ -798,7 +796,7 @@ exitSerialClient:
 		case <-listenerSerialErr:
 			sd.config.ErrorCount++
 			points := []data.Point{data.NewPointFloat(data.PointTypeErrorCount, "", float64(sd.config.ErrorCount))}
-			err := SendPoints(sd.nc, sd.natsSub, points, false)
+			err := SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 			if err != nil {
 				log.Println("Error sending error points:", err)
 			}
@@ -880,7 +878,7 @@ exitSerialClient:
 					cnt = sd.config.ErrorCount
 				}
 
-				err := SendPoints(sd.nc, sd.natsSub, []data.Point{data.NewPointFloat(t, "", float64(cnt))}, false)
+				err := SendSamples(sd.nc, sd.config.ID, sd.config, []data.Point{data.NewPointFloat(t, "", float64(cnt))}, false)
 				if err != nil {
 					log.Println("Error sending error points:", err)
 				}
@@ -928,7 +926,7 @@ exitSerialClient:
 					log.Printf("Serial client %v: log: %v\n",
 						sd.config.Description, string(payload))
 				}
-				err := SendPoints(sd.nc, sd.natsSubSerialPoints, points, false)
+				err := sendPoints(sd.nc, sd.natsSubSerialPoints, points, false, samplePolicy)
 				if err != nil {
 					log.Println("Error sending log point from MCU:", err)
 				}
@@ -1089,7 +1087,7 @@ exitSerialClient:
 					data.NewPointFloat(data.PointTypeErrorCount, "", 0),
 					data.NewPointFloat(data.PointTypeErrorCountReset, "", 0),
 				}
-				err = SendPoints(sd.nc, sd.natsSub, points, false)
+				err = SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 				if err != nil {
 					log.Println("Error resetting MCU error count:", err)
 				}
@@ -1103,7 +1101,7 @@ exitSerialClient:
 					data.NewPointFloat(data.PointTypeErrorCountHR, "", 0),
 					data.NewPointFloat(data.PointTypeErrorCountResetHR, "", 0),
 				}
-				err = SendPoints(sd.nc, sd.natsSub, points, false)
+				err = SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 				if err != nil {
 					log.Println("Error resetting MCU error count:", err)
 				}
@@ -1117,7 +1115,7 @@ exitSerialClient:
 					data.NewPointFloat(data.PointTypeRx, "", 0),
 					data.NewPointFloat(data.PointTypeRxReset, "", 0),
 				}
-				err = SendPoints(sd.nc, sd.natsSub, points, false)
+				err = SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 				if err != nil {
 					log.Println("Error resetting MCU error count:", err)
 				}
@@ -1131,7 +1129,7 @@ exitSerialClient:
 					data.NewPointFloat(data.PointTypeHrRx, "", 0),
 					data.NewPointFloat(data.PointTypeHrRxReset, "", 0),
 				}
-				err = SendPoints(sd.nc, sd.natsSub, points, false)
+				err = SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 				if err != nil {
 					log.Println("Error resetting MCU error count:", err)
 				}
@@ -1145,7 +1143,7 @@ exitSerialClient:
 					data.NewPointFloat(data.PointTypeTx, "", 0),
 					data.NewPointFloat(data.PointTypeTxReset, "", 0),
 				}
-				err = SendPoints(sd.nc, sd.natsSub, points, false)
+				err = SendSamples(sd.nc, sd.config.ID, sd.config, points, false)
 				if err != nil {
 					log.Println("Error resetting MCU error count:", err)
 				}

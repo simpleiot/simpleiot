@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest"
+import type { Node } from "./node.ts"
+import { newText, newValue, type Point } from "./point.ts"
+import {
+	ancestorLevels,
+	describePolicy,
+	ownPolicyTypes,
+	policiesInEffect,
+	samplePolicy,
+} from "./record.ts"
+import { PointType } from "./schema.ts"
+
+const policy = (type: string, value: string) => newText(PointType.RecordPolicy, type, value)
+const period = (type: string, value: number) => newValue(PointType.RecordPeriod, type, value)
+
+const node = (
+	id: string,
+	parent: string,
+	points: Point[] = [],
+	edgePoints: Point[] = []
+): Node => ({
+	id,
+	type: "t",
+	parent,
+	points,
+	edgePoints,
+})
+
+const edgesOf = (nodes: Node[]) => (id: string) => Promise.resolve(nodes.filter((n) => n.id === id))
+
+describe("ancestorLevels", () => {
+	it("follows live edges that are not mirrors, up to the instance's root", async () => {
+		const dev = { ...node("dev", "cloud"), type: "instance" }
+		const n = node("n", "b")
+		const nodes = [
+			n,
+			node("n", "a"),
+			node("n", "m", [], [newValue(PointType.Mirror, "0", 1)]),
+			node("n", "x", [], [newValue(PointType.Tombstone, "0", 1)]),
+			node("a", "dev"),
+			node("b", "dev"),
+			node("m", "dev"),
+			node("x", "dev"),
+			dev,
+			node("cloud", "root"),
+		]
+		const levels = await ancestorLevels(n, edgesOf(nodes), (type) => type === "instance")
+		expect(levels.map((l) => l.map((x) => x.id))).toEqual([["a", "b"], ["dev"]])
+	})
+})
+
+describe("samplePolicy", () => {
+	it("takes the nearest policy, a named type before the default", () => {
+		const n = node("n", "g", [policy("temp", "sample")])
+		const g = node("g", "r", [policy("0", "period"), policy("temp", "none"), period("0", 10)])
+		const r = node("r", "root", [policy("volts", "change")])
+		expect(samplePolicy(n, [[g], [r]], "temp")?.policy).toBe("none")
+		expect(samplePolicy(n, [[g], [r]], "volts")).toMatchObject({ policy: "period", period: 10 })
+		expect(samplePolicy(n, [], "temp")).toBeUndefined()
+	})
+
+	it("defaults the period and ignores unknown values", () => {
+		expect(samplePolicy(node("n", "r", [policy("0", "change")]), [], "0")?.period).toBe(60)
+		expect(samplePolicy(node("n", "r", [policy("0", "bogus")]), [], "0")).toBeUndefined()
+	})
+})
+
+it("policiesInEffect lists the default, and the types that differ", () => {
+	const n = node("n", "g", [newValue("temp", "0", 1), newValue("fan", "0", 1)])
+	const g = node("g", "r", [
+		newText(PointType.Description, "0", "Pumps"),
+		policy("0", "period"),
+		policy("temp", "none"),
+	])
+	const got = policiesInEffect(n, [[g]])
+	expect(got.map((e) => [e.type, describePolicy(e.policy, "n")])).toEqual([
+		["0", "one every 60 s (from Pumps)"],
+		["temp", "nothing (from Pumps)"],
+	])
+	expect(describePolicy(undefined, "n")).toBe("every point")
+	expect(ownPolicyTypes(g)).toEqual(["temp"])
+})

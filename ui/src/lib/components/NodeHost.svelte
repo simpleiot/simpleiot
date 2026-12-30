@@ -73,6 +73,7 @@
 					findNode: (nodeId: string) => store.findNode(nodeId) ?? store.liveNodes.get(nodeId),
 					searchNodes: (query: string, type?: string) => store.searchNodes(query, 20, type),
 					resolveNode: (nodeId: string) => store.resolveNode(nodeId),
+					nodesAbove: (n: Node) => store.nodesAbove(n),
 					onEditPoints: (points: Point[]) => {
 						pending = updatePoints(pending, points)
 						scratch = ""

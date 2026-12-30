@@ -141,7 +141,7 @@ func (pc *ParticleClient) Run() error {
 					continue
 				}
 
-				err = SendNodePoints(pc.nc, pc.config.ID, points, false)
+				err = SendSamples(pc.nc, pc.config.ID, pc.config, points, false)
 				if err != nil {
 					log.Println("Particle error sending points:", err)
 				}

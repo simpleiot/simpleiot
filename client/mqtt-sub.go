@@ -25,7 +25,7 @@ type MqttSub struct {
 	Error       string  `point:"error"`
 	// Tags are ordinary tag points, carried here so the client can tell
 	// whether the topic tag it maintains is already up to date.
-	Tags map[string]string `point:"tag"`
+	Tags map[string]string `point:"tag" record:"config"`
 }
 
 // scaleFactor returns the multiplier to apply to numeric values. A scale of

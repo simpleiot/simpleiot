@@ -188,7 +188,7 @@ func (sgc *SignalGeneratorClient) setError(errS string) {
 	}
 
 	p := data.NewPointString(data.PointTypeError, "", errS)
-	if err := SendNodePoint(sgc.nc, sgc.config.ID, p, false); err != nil {
+	if err := SendSamples(sgc.nc, sgc.config.ID, sgc.config, data.Points{p}, false); err != nil {
 		sgc.log.Printf("Error sending error point: %v", err)
 		return
 	}
@@ -352,7 +352,8 @@ func (sgc *SignalGeneratorClient) Run() error {
 				// Send points
 				if pts.Len() > 0 {
 					lastBatchTime = endTime
-					err := SendPoints(sgc.nc, natsSubject, pts, false)
+					// readings, wherever they are sent
+					err := sendPoints(sgc.nc, natsSubject, pts, false, samplePolicy)
 					if err != nil {
 						sgc.log.Printf("Error sending points: %v", err)
 					}

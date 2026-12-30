@@ -17,6 +17,8 @@ export interface NodeTypeDescriptor {
 	parents: readonly string[]
 	// hasChildren is set for types that take child nodes
 	hasChildren?: boolean
+	// isInstance is set for the type at the root of an instance's own tree
+	isInstance?: boolean
 	// ownedBy is the parent type the node must live under to work; it may
 	// only be mirrored elsewhere
 	ownedBy?: string

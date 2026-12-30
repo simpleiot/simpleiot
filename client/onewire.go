@@ -37,7 +37,7 @@ type OneWire struct {
 	Debug           int         `point:"debug"`
 	Disabled        bool        `point:"disabled"`
 	ErrorCount      int         `point:"errorCount"`
-	ErrorCountReset bool        `point:"errorCountReset"`
+	ErrorCountReset bool        `point:"errorCountReset" record:"config"`
 	IOs             []OneWireIO `child:"oneWireIO"`
 }
 
@@ -53,7 +53,7 @@ type OneWireIO struct {
 	Value           float64 `point:"value"`
 	Disabled        bool    `point:"disabled"`
 	ErrorCount      int     `point:"errorCount"`
-	ErrorCountReset bool    `point:"errorCountReset"`
+	ErrorCountReset bool    `point:"errorCountReset" record:"config"`
 }
 
 // OneWireClient is a SIOT client that reads the devices on a 1-wire bus. The
@@ -212,13 +212,16 @@ func (c *OneWireClient) sendResetPoints(nodeID string) {
 		data.NewPointFloat(data.PointTypeErrorCountReset, "", 0),
 	}
 
+	var config any = c.config
+
 	if nodeID != c.config.ID {
+		config = OneWireIO{}
 		for i := range pts {
 			pts[i].Origin = c.config.ID
 		}
 	}
 
-	if err := SendNodePoints(c.nc, nodeID, pts, true); err != nil {
+	if err := SendSamples(c.nc, nodeID, config, pts, true); err != nil {
 		log.Println("1-wire: error sending reset points:", err)
 	}
 }
@@ -297,7 +300,7 @@ func (c *OneWireClient) read() {
 		p := data.NewPointFloat(data.PointTypeValue, "", v)
 		p.Origin = c.config.ID
 
-		if err := SendNodePoint(c.nc, io.ID, p, false); err != nil {
+		if err := SendSamples(c.nc, io.ID, *io, data.Points{p}, false); err != nil {
 			log.Println("1-wire: error sending value:", err)
 			continue
 		}
@@ -312,13 +315,13 @@ func (c *OneWireClient) logError(io *OneWireIO) {
 	io.ErrorCount++
 
 	busPoint := data.NewPointFloat(data.PointTypeErrorCount, "", float64(c.config.ErrorCount))
-	if err := SendNodePoint(c.nc, c.config.ID, busPoint, false); err != nil {
+	if err := SendSamples(c.nc, c.config.ID, c.config, data.Points{busPoint}, false); err != nil {
 		log.Println("1-wire: error sending bus error count:", err)
 	}
 
 	ioPoint := data.NewPointFloat(data.PointTypeErrorCount, "", float64(io.ErrorCount))
 	ioPoint.Origin = c.config.ID
-	if err := SendNodePoint(c.nc, io.ID, ioPoint, false); err != nil {
+	if err := SendSamples(c.nc, io.ID, *io, data.Points{ioPoint}, false); err != nil {
 		log.Println("1-wire: error sending device error count:", err)
 	}
 }

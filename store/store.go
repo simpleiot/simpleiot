@@ -215,6 +215,13 @@ func (st *Store) Run() error {
 
 	go st.reportStartTimes()
 
+	stopRecord := make(chan struct{})
+	recordDone := make(chan struct{})
+	go func() {
+		st.db.runRecorder(stopRecord)
+		close(recordDone)
+	}()
+
 	stopTrim := make(chan struct{})
 	trimDone := make(chan struct{})
 	if st.trim != nil {
@@ -243,6 +250,13 @@ done:
 	<-trimDone
 	replicas.Stop()
 
+	// the clients have stopped by now; take in what they sent last, then
+	// store the samples still held
+	st.drainNodePoints()
+	close(stopRecord)
+	<-recordDone
+	st.db.recordSweep(time.Now(), true)
+
 	for k := range st.subscriptions {
 		err := st.subscriptions[k].Unsubscribe()
 		if err != nil {
@@ -253,6 +267,28 @@ done:
 	st.db.Close()
 
 	return nil
+}
+
+// drainTimeout bounds how long a stop waits for points already received
+const drainTimeout = 5 * time.Second
+
+// drainNodePoints handles the node points that have already been published,
+// and takes no more
+func (st *Store) drainNodePoints() {
+	sub := st.subscriptions["nodePoints"]
+	delete(st.subscriptions, "nodePoints")
+
+	closed := sub.StatusChanged(nats.SubscriptionClosed)
+	if err := sub.Drain(); err != nil {
+		log.Println("STORE: error draining node points:", err)
+		return
+	}
+
+	select {
+	case <-closed:
+	case <-time.After(drainTimeout):
+		log.Println("STORE: timeout handling the last node points")
+	}
 }
 
 // reportStartTimes records how long this start took in two points on the
@@ -515,7 +551,8 @@ func (st *Store) handleNodePoints(msg *nats.Msg) {
 		}
 
 		// write points to database
-		err = st.db.nodePoints(nodeID, points)
+		err = st.db.recordNodePoints(nodeID, points,
+			msg.Header.Get(client.RecordPolicyHeader))
 
 		if err != nil {
 			// TODO track error stats

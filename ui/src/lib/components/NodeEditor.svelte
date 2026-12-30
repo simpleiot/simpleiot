@@ -7,6 +7,7 @@
 	import type { Icon } from "#lib/nodes/registry.ts"
 	import type { EditorProps } from "#lib/nodes/types.ts"
 	import EditorHeader from "./EditorHeader.svelte"
+	import Recording from "./Recording.svelte"
 
 	let {
 		props,
@@ -77,6 +78,7 @@
 	{#if props.expDetail && children}
 		<div class="detail">
 			{@render children()}
+			<Recording nodesAbove={props.nodesAbove} />
 		</div>
 	{/if}
 </div>

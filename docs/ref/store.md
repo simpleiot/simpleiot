@@ -192,6 +192,89 @@ undone. Moving a node (or subtree) across boundaries republishes its subject
 tips into the new boundary's stream, preserving original point timestamps, then
 purges the old subjects; ownership follows the tree.
 
+## Recording policy
+
+A recording policy on a node decides which points the store keeps. Every client,
+rule, and open UI page still sees every point, and reading a node returns the
+newest value whether or not it is stored. Without a policy, every point is
+stored.
+
+The [database client](../user/database.md) and [sync](sync.md) read from
+JetStream, so one policy covers the store, the database, and any upstream.
+
+| Point             | Meaning                                                          |
+| ----------------- | ---------------------------------------------------------------- |
+| `recordPolicy`    | One of the values below                                          |
+| `recordPeriod`    | Seconds between stored points, or the longest gap. Default 60.   |
+| `recordMinChange` | Smallest change to store, in the units of the point. Default any |
+
+| `recordPolicy` | Stores                                                      |
+| -------------- | ----------------------------------------------------------- |
+| `all`          | Every point                                                 |
+| `none`         | Nothing                                                     |
+| `period`       | One point per `recordPeriod`                                |
+| `change`       | A change of `recordMinChange`, and one per `recordPeriod`   |
+| `sample`       | The node's default or an inherited policy, else every point |
+
+The key of each point is the point type it applies to. Key `0` is the default
+for every sample on the node:
+
+```yaml
+recordPolicy:
+  "0": period
+  temp: change
+recordMinChange:
+  temp: 0.5
+```
+
+`recordPolicy: period` is a short form that sets only the default.
+
+### Samples and settings
+
+A default or inherited policy applies to **samples**: the readings a client
+publishes about its own nodes, points from an MCU, and copies made by a
+[point link](../user/point-link.md). What users, rules, and files write is a
+**setting**, and is stored at once. A policy that names a point type, on the
+node itself, applies to both.
+
+The sender marks a sample with the `Siot-Record-Policy` message header. A node
+can also say that a type is a sample with `recordPolicy` set to `sample`. See
+[Samples and settings](client.md#samples-and-settings) for writing a client.
+
+| Header   | Meaning                                       |
+| -------- | --------------------------------------------- |
+| Not set  | A setting                                     |
+| `sample` | A sample                                      |
+| `none`   | Do not store this point, whatever the policy  |
+| `all`    | Store this point at once, whatever the policy |
+
+### Inheritance
+
+A policy covers the nodes below it. The nearest node with a policy for the
+point's type, or a default, decides, and its own period and smallest change
+apply. The search follows the edges that say where a node lives, so mirroring a
+node does not change what is stored, and it ends at the instance's root node.
+When two parents at the same distance both have a policy, the one with the
+lowest ID applies and the store logs the conflict.
+
+These points are always stored: points of a node another instance owns, deleted
+points, and the policy points themselves.
+
+### Skipped samples
+
+With `period` and `change`, the store holds the newest skipped sample and writes
+it when the period ends or the instance shuts down cleanly. A crash can lose one
+period of samples.
+
+- After a restart, a node shows its last stored value until a new point arrives.
+  With `none` it shows nothing.
+- An upstream sees stored points only.
+- An acknowledgment for a skipped point means it was accepted, not that it is on
+  disk.
+
+The **Recording** section of a node's editor shows the policy in effect and
+which node it comes from.
+
 ## Retention and durability
 
 History streams keep **one year** of messages by default, and NATS removes what

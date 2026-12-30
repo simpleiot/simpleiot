@@ -242,6 +242,23 @@ const (
 	// values when it starts, not only new ones.
 	PointTypeSendOnStart = "sendOnStart"
 
+	// PointTypeRecordPolicy sets which points of a node, and of the nodes
+	// below it, the store keeps. The key is the point type it applies to;
+	// key 0 is the default for every sample. PointTypeRecordPeriod
+	// (seconds) and PointTypeRecordMinChange (in the units of the point)
+	// are keyed the same way. See docs/ref/store.md.
+	PointTypeRecordPolicy    = "recordPolicy"
+	PointTypeRecordPeriod    = "recordPeriod"
+	PointTypeRecordMinChange = "recordMinChange"
+
+	PointValueRecordAll    = "all"
+	PointValueRecordNone   = "none"
+	PointValueRecordPeriod = "period"
+	PointValueRecordChange = "change"
+	// PointValueRecordSample says points of a type are samples, and leaves
+	// how many are stored to the node's default or a policy above it.
+	PointValueRecordSample = "sample"
+
 	NodeTypeAction         = "action"
 	NodeTypeActionInactive = "actionInactive"
 

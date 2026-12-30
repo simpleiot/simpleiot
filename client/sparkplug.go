@@ -598,7 +598,7 @@ func (s *sparkplugState) send(nodeID string, pts data.Points) {
 		pts[i].Origin = s.mqttID
 	}
 
-	if err := SendNodePoints(s.nc, nodeID, pts, false); err != nil {
+	if err := SendSamples(s.nc, nodeID, nil, pts, false); err != nil {
 		log.Printf("Sparkplug %v: error sending points: %v\n", s.desc, err)
 	}
 }

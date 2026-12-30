@@ -56,7 +56,7 @@ type IIO struct {
 	DevicePath      string `point:"devicePath"`
 	Error           string `point:"error"`
 	ErrorCount      int    `point:"errorCount"`
-	ErrorCountReset bool   `point:"errorCountReset"`
+	ErrorCountReset bool   `point:"errorCountReset" record:"config"`
 
 	Channels []IIOChannel `child:"iioChannel"`
 }
@@ -92,7 +92,7 @@ type IIOChannel struct {
 
 	Error           string `point:"error"`
 	ErrorCount      int    `point:"errorCount"`
-	ErrorCountReset bool   `point:"errorCountReset"`
+	ErrorCountReset bool   `point:"errorCountReset" record:"config"`
 }
 
 // IIOClient is a SIOT client that reads the channels of one Linux IIO device.
@@ -563,7 +563,7 @@ func (c *IIOClient) publishChannelError(ch *IIOChannel, msg string) {
 
 // sendDevicePoints publishes points on this client's own node
 func (c *IIOClient) sendDevicePoints(pts data.Points) {
-	if err := SendNodePoints(c.nc, c.config.ID, pts, false); err != nil {
+	if err := SendSamples(c.nc, c.config.ID, c.config, pts, false); err != nil {
 		c.log.Printf("Error sending points: %v", err)
 	}
 }
@@ -576,7 +576,7 @@ func (c *IIOClient) sendChannelPoints(nodeID string, pts data.Points) {
 		pts[i].Origin = c.config.ID
 	}
 
-	if err := SendNodePoints(c.nc, nodeID, pts, false); err != nil {
+	if err := SendSamples(c.nc, nodeID, IIOChannel{}, pts, false); err != nil {
 		c.log.Printf("Error sending channel points: %v", err)
 	}
 }

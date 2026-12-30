@@ -549,7 +549,7 @@ func (c *MqttClient) syncTopicTags() {
 		p := data.NewPointString(data.PointTypeTag, data.PointTypeTopic, s.Topic)
 		p.Origin = c.config.ID
 
-		if err := SendNodePoint(c.nc, s.ID, p, false); err != nil {
+		if err := SendSamples(c.nc, s.ID, s, data.Points{p}, false); err != nil {
 			log.Println("MQTT: error sending topic tag:", err)
 		}
 	}
@@ -610,7 +610,7 @@ func (c *MqttClient) handle(m mqttMsg) {
 		pts[i].Origin = c.config.ID
 	}
 
-	if err := SendNodePoints(c.nc, sub.ID, pts, false); err != nil {
+	if err := SendSamples(c.nc, sub.ID, *sub, pts, false); err != nil {
 		log.Println("MQTT: error sending points:", err)
 		return
 	}
@@ -637,7 +637,7 @@ func (c *MqttClient) setError(nodeID, msg string) {
 		p.Origin = c.config.ID
 	}
 
-	if err := SendNodePoint(c.nc, nodeID, p, false); err != nil {
+	if err := SendSamples(c.nc, nodeID, nil, data.Points{p}, false); err != nil {
 		log.Println("MQTT: error sending error point:", err)
 	}
 }
