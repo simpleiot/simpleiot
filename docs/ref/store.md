@@ -303,6 +303,14 @@ smallest change above the size of the noise leaves them out:
 - Text points are stored when they change.
 - For a number that stands for a state, such as a mode from 0 to 5, use
   `change`. A state that changes often can look like noise to `slope`.
+- After a few minutes of wide swings, the next change can look like noise too. A
+  graph may then show a straight line for up to `recordPeriod` where the signal
+  dropped or rose at once. This is more likely just after a restart. Set
+  `recordMinChange` where it matters.
+- Stored points are samples, not averages, so a total worked out from them is
+  approximate. To total a flow, use a [function](../user/function.md#memory),
+  which sees every sample. Or store the rate with `period`, and multiply each
+  average by the time since the point before it.
 
 ### Field mode
 

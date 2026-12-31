@@ -138,6 +138,19 @@ After a restart, the function continues from the last value that was stored:
 - Turn on **Store every change** for an output that is compared with the last
   run.
 
+To total a flow from its rate, here in gallons per minute, set the **Initial
+value** of the output to 0:
+
+```python
+out.gallons += flow * dt / 60
+```
+
+The function sees every live value, so the total does not depend on how the rate
+is stored. The flow over any time is the difference between two readings of the
+total. Set a **Period**, such as 10 seconds, if the meter sends its rate only
+when it changes. If the meter keeps its own total, use that instead, as it also
+counts while Simple IoT is stopped.
+
 Three functions keep their own memory, for the common cases:
 
 | Function                    | Gives                                               |
